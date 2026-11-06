@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/phone_formatter.dart';
@@ -28,11 +29,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _loading = true);
     try {
       await _repo.requestCode(phone);
-      // TODO: context.push('/verify', extra: phone);
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Код отправлен на $phone')));
+      if (mounted) context.push('/verify', extra: phone);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -64,7 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: SafeArea(
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 40, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 30, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -94,7 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   fontSize: 28,
                   height: 1.3,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.neutral900,
+                  color: AppColors.green800,
                   letterSpacing: -0.5,
                 ),
               ),

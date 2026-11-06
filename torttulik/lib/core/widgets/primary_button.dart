@@ -8,11 +8,13 @@ class PrimaryButton extends StatelessWidget {
     required this.title,
     required this.onPressed,
     this.loading = false,
+    this.showArrow = true,
   });
 
   final String title;
   final VoidCallback? onPressed; // null = кнопка неактивна
   final bool loading;
+  final bool showArrow;
 
   @override
   Widget build(BuildContext context) {
@@ -56,12 +58,14 @@ class PrimaryButton extends StatelessWidget {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.arrow_forward,
-                            size: 18,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 10),
+                          if (showArrow) ...[
+                            const Icon(
+                              Icons.arrow_forward,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                            const SizedBox(width: 10),
+                          ],
                           Text(
                             title,
                             style: const TextStyle(
