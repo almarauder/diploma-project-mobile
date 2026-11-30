@@ -23,6 +23,7 @@ class Species(Base):
     __tablename__ = "species"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str | None] = mapped_column(String(50), unique=True)
     name_ru: Mapped[str] = mapped_column(String(100))
 
 
