@@ -99,7 +99,7 @@ def push_vet_event(db, client, vaccination_id) -> str:
     _new_uuid(db, v)
     v.iszh_id = client.add_vet_event({
         "id": v.iszh_id, "animal_id": animal_uuid, "event_type": "vaccination",
-        "disease_name": None, "drug_or_test": v.vaccine_name, "result": None,
+        "disease_name": v.vaccine_name, "drug_or_test": v.vaccine_name, "result": None,
         "event_date": (v.done_at or datetime.now(timezone.utc)).date(),
         "next_due_date": None, "certificate_num": v.certificate_num,
     })

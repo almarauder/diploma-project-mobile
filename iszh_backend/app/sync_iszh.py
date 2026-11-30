@@ -61,8 +61,8 @@ def run_sync() -> dict:
         stats["kato"] = upsert(db, models.Kato, kato, ["code"], ["name_ru", "parent_code"])
 
         # 2. Виды и породы (id такие же, как в ИСЖ)
-        species = read(src, "SELECT id, name_ru FROM iszh.species")
-        stats["species"] = upsert(db, models.Species, species, ["id"], ["name_ru"])
+        species = read(src, "SELECT id, code, name_ru FROM iszh.species")
+        stats["species"] = upsert(db, models.Species, species, ["id"], ["code", "name_ru"])
         breeds = read(src, "SELECT id, species_id, name_ru FROM iszh.breeds")
         stats["breeds"] = upsert(db, models.Breed, breeds, ["id"], ["species_id", "name_ru"])
 
