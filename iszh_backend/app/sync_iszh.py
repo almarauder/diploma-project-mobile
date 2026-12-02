@@ -1,19 +1,18 @@
 """
 Синхронизация с ИСЖ (схема iszh).
-
-  push_pending()  наши изменения → ИСЖ        (app/iszh_push.py)
-  run_sync()      данные ИСЖ → наша БД        (этот файл)
-  full_sync()     сначала push, потом pull
-
-Запуск из консоли:  python -m app.sync_iszh
-Через API:          POST /sync/iszh
+  push_pending()  наши изменения → ИСЖ   (app/iszh_push.py)
+  run_sync()      данные ИСЖ → наша БД   (этот файл)
+  full_sync()     push, затем pull, и запись состояния для экрана «Данные синхронизированы»
 """
-from sqlalchemy import create_engine, text
+import re
+from datetime import datetime, timezone
+
+from sqlalchemy import create_engine, func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app import models
 from app.config import settings
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal
 from app.iszh_push import push_pending
 
 
@@ -22,15 +21,22 @@ def read(src, sql: str) -> list[dict]:
         return [dict(r) for r in conn.execute(text(sql)).mappings()]
 
 
-def upsert(db, model, rows: list[dict], conflict: list[str], update: list[str]) -> int:
-    """Вставить; если запись с таким ключом уже есть — обновить только поля из update."""
+def phone_key(value) -> str:
+    return re.sub(r"\D", "", value or "")[-10:]
+
+
+def upsert(db, model, rows: list[dict], conflict: list[str], update: list[str],
+           keep=(), soft=()) -> int:
+    """update: перезаписать; keep: оставить наше, если уже заполнено; soft: взять новое, только если оно не пустое."""
+    table = model.__table__
     for i in range(0, len(rows), 1000):
-        stmt = pg_insert(model.__table__).values(rows[i:i + 1000])
-        stmt = stmt.on_conflict_do_update(
-            index_elements=conflict,
-            set_={c: stmt.excluded[c] for c in update},
-        )
-        db.execute(stmt)
+        stmt = pg_insert(table).values(rows[i:i + 1000])
+        set_ = {c: stmt.excluded[c] for c in update}
+        for c in keep:
+            set_[c] = func.coalesce(table.c[c], stmt.excluded[c])
+        for c in soft:
+            set_[c] = func.coalesce(stmt.excluded[c], table.c[c])
+        db.execute(stmt.on_conflict_do_update(index_elements=conflict, set_=set_))
     return len(rows)
 
 
@@ -39,58 +45,63 @@ def s(x):
 
 
 def id_map(db, table: str) -> dict[str, int]:
-    """UUID из ИСЖ → наш id"""
     rows = db.execute(text(f"SELECT iszh_id, id FROM {table} WHERE iszh_id IS NOT NULL"))
     return {str(r[0]): r[1] for r in rows}
 
 
 def run_sync() -> dict:
     if not settings.SOURCE_DATABASE_URL:
-        raise RuntimeError("SOURCE_DATABASE_URL не задан в .env")
-
-    Base.metadata.create_all(bind=engine)   # на случай, если таблица очереди ещё не создана
+        raise RuntimeError("SOURCE_DATABASE_URL не задан")
 
     src = create_engine(settings.SOURCE_DATABASE_URL, pool_pre_ping=True)
     db = SessionLocal()
     stats = {}
     try:
-        # 1. КАТО (ссылается само на себя: сначала без parent_code, потом с ним)
+        # 1. КАТО (самоссылка: сначала без parent_code, потом с ним)
         kato = read(src, "SELECT code, name_ru, parent_code FROM iszh.kato")
-        upsert(db, models.Kato, [{**k, "parent_code": None} for k in kato],
-               ["code"], ["name_ru"])
+        upsert(db, models.Kato, [{**k, "parent_code": None} for k in kato], ["code"], ["name_ru"])
         stats["kato"] = upsert(db, models.Kato, kato, ["code"], ["name_ru", "parent_code"])
 
-        # 2. Виды и породы (id такие же, как в ИСЖ)
+        # 2. Виды и породы
         species = read(src, "SELECT id, code, name_ru FROM iszh.species")
         stats["species"] = upsert(db, models.Species, species, ["id"], ["code", "name_ru"])
         breeds = read(src, "SELECT id, species_id, name_ru FROM iszh.breeds")
         stats["breeds"] = upsert(db, models.Breed, breeds, ["id"], ["species_id", "name_ru"])
 
-        # 3. Владельцы → users (роль не трогаем, если пользователь уже есть)
+        # 3. Владельцы → users.
+        # Телефон, подтверждённый по SMS, НЕ перезаписываем. Если у нас уже есть человек с таким ИИНом,
+        # не связанный с ИСЖ, и телефоны не совпадают (или в ИСЖ телефона нет), это конфликт: пропускаем,
+        # иначе можно было бы занять чужого владельца заранее.
         owners = read(src, "SELECT id, iin_bin, full_name, phone, kato_code FROM iszh.owners")
-        rows = [{
-            "iszh_id": s(o["id"]), "iin_bin": o["iin_bin"], "full_name": o["full_name"],
-            "phone": o["phone"], "kato_code": o["kato_code"], "role": "owner",
-        } for o in owners]
+        local = {r["iin_bin"]: r for r in db.execute(
+            text("SELECT id, iin_bin, phone, iszh_id FROM users")).mappings()}
+        rows, conflicts = [], 0
+        for o in owners:
+            loc = local.get(o["iin_bin"])
+            if (loc and loc["iszh_id"] is None and loc["phone"]
+                    and (not o["phone"] or phone_key(loc["phone"]) != phone_key(o["phone"]))):
+                conflicts += 1
+                print(f"Конфликт личности: пользователь {loc['id']} не совпадает с владельцем из ИСЖ")
+                continue
+            rows.append({"iszh_id": s(o["id"]), "iin_bin": o["iin_bin"], "full_name": o["full_name"],
+                         "phone": o["phone"], "kato_code": o["kato_code"], "role": "owner",
+                         "iin_verified": True})
         stats["users"] = upsert(db, models.User, rows, ["iin_bin"],
-                                ["iszh_id", "full_name", "phone", "kato_code"])
+                                ["iszh_id", "full_name", "kato_code", "iin_verified"], keep=["phone"])
+        stats["user_conflicts"] = conflicts
         user_map = id_map(db, "users")
 
-        # 4. Животные. Ключ — номер ИНЖ.
-        # Обновляем ТОЛЬКО поля из ИСЖ. Наши (name, photo_url, tag_number,
-        # farm_id, pen_id, health_status, notes) не трогаем.
+        # 4. Животные. Ключ — номер ИНЖ. Наши поля (name, photo_url, tag_number, farm_id, pen_id,
+        # health_status, notes) не трогаем. Владельца обновляем, только если он определён.
         animals = read(src, """
             SELECT id, inj_number, rfid_chip, species_id, breed_id, gender, birth_date,
                    color_suit, owner_id, kato_code, status, mother_inj, identification_date
             FROM iszh.animals""")
-
-        # не затираем животных с неотправленными изменениями
         blocked = {r[0] for r in db.execute(text("""
             SELECT DISTINCT a.inj_number FROM animals a
             JOIN iszh_outbox o ON o.entity = 'animal' AND o.entity_id = a.id
             WHERE o.status IN ('pending', 'waiting', 'error')"""))}
         animals = [a for a in animals if a["inj_number"] not in blocked]
-
         rows = [{
             "iszh_id": s(a["id"]), "inj_number": a["inj_number"], "rfid_chip": a["rfid_chip"],
             "species_id": a["species_id"], "breed_id": a["breed_id"], "gender": a["gender"],
@@ -99,8 +110,10 @@ def run_sync() -> dict:
             "status": a["status"], "mother_inj": a["mother_inj"],
             "identification_date": a["identification_date"],
         } for a in animals]
-        stats["animals"] = upsert(db, models.Animal, rows, ["inj_number"],
-                                  [k for k in rows[0] if k != "inj_number"] if rows else [])
+        stats["animals"] = upsert(
+            db, models.Animal, rows, ["inj_number"],
+            [k for k in rows[0] if k not in ("inj_number", "owner_id")] if rows else [],
+            soft=["owner_id"])
         animal_map = id_map(db, "animals")
 
         # 5. Перемещения
@@ -149,7 +162,6 @@ def run_sync() -> dict:
         stats["vet_events"] = upsert(db, models.Vaccination, rows, ["iszh_id"],
                                      [k for k in rows[0] if k != "iszh_id"] if rows else [])
 
-        # Счётчики id у species/breeds сдвигаем (вставляли с явными id)
         for t in ("species", "breeds"):
             db.execute(text(
                 f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), "
@@ -165,11 +177,29 @@ def run_sync() -> dict:
     return stats
 
 
+def mark_sync(error: str | None = None) -> None:
+    now = datetime.now(timezone.utc)
+    vals = {"id": 1, "last_error": error, "last_error_at": now if error else None}
+    if not error:
+        vals["last_success_at"] = now
+    db = SessionLocal()
+    try:
+        stmt = pg_insert(models.SyncState.__table__).values(**vals)
+        db.execute(stmt.on_conflict_do_update(
+            index_elements=["id"], set_={k: stmt.excluded[k] for k in vals if k != "id"}))
+        db.commit()
+    finally:
+        db.close()
+
+
 def full_sync() -> dict:
-    """Сначала отправляем наши изменения в ИСЖ, потом забираем свежее оттуда."""
-    Base.metadata.create_all(bind=engine)
-    pushed = push_pending()
-    pulled = run_sync()
+    try:
+        pushed = push_pending()
+        pulled = run_sync()
+    except Exception as e:
+        mark_sync(type(e).__name__)      # только тип ошибки: без адресов и текста
+        raise
+    mark_sync()
     return {"push": pushed, "pull": pulled}
 
 

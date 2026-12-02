@@ -1,6 +1,6 @@
 from datetime import date, datetime
-
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ORM(BaseModel):
@@ -54,7 +54,7 @@ class AnimalBase(BaseModel):
     pen_id: int | None = None
     health_status: str | None = None
     status: str | None = None
-    notes: str | None = None
+    notes: str | None = Field(None, max_length=2000)
     color_suit: str | None = None
     mother_inj: str | None = None
     identification_date: date | None = None
@@ -75,10 +75,10 @@ class AnimalOut(AnimalBase, ORM):
 
 
 class WeightCreate(BaseModel):
-    weight_kg: float
+    weight_kg: float = Field(gt=0, le=3000)
     measured_at: datetime | None = None
-    method: str | None = None
-    note: str | None = None
+    method: str | None = Field(None, max_length=50)
+    note: str | None = Field(None, max_length=1000)
 
 
 class WeightOut(WeightCreate, ORM):
@@ -145,10 +145,10 @@ class InspectionOut(InspectionCreate, ORM):
 # ───── telemetry ─────
 class TelemetryCreate(BaseModel):
     animal_id: int
-    device_id: str | None = None
-    latitude: float
-    longitude: float
-    battery: int | None = None
+    device_id: str | None = Field(None, max_length=50)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    battery: int | None = Field(None, ge=0, le=100)
     recorded_at: datetime | None = None
 
 
@@ -171,3 +171,104 @@ class AnimalCard(AnimalOut):
     vaccinations: list[VaccinationOut] = []
     inspections: list[InspectionOut] = []
     last_gps: TelemetryOut | None = None
+
+# ───── вход ─────
+class PhoneIn(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+
+
+class VerifyIn(PhoneIn):
+    code: str = Field(pattern=r"^\d{6}$")
+
+
+class RegisterIn(BaseModel):
+    registration_token: str
+    full_name: str = Field(min_length=2, max_length=255)
+    iin_bin: str = Field(pattern=r"^\d{12}$")
+    consent: bool
+
+class RefreshIn(BaseModel):
+    refresh_token: str
+
+
+class TokensOut(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class VerifyOut(BaseModel):
+    is_new: bool
+    tokens: TokensOut | None = None
+    registration_token: str | None = None
+
+
+# ───── чат ─────
+class ChatIn(BaseModel):
+    conversation_id: int | None = None
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class PendingOut(ORM):
+    id: int
+    action: str
+    summary: str
+
+
+class ChatOut(BaseModel):
+    conversation_id: int
+    reply: str
+    pending_actions: list[PendingOut] = []
+
+
+class ConversationOut(ORM):
+    id: int
+    title: str | None = None
+    updated_at: datetime
+
+
+class MessageOut(ORM):
+    id: int
+    role: str
+    content: str
+    created_at: datetime
+
+# ───── задачи и уведомления ─────
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=255)
+    kind: Literal["weighing", "inspection", "treatment", "other"] = "other"
+    due_at: datetime
+    animal_id: int | None = None
+    note: str | None = Field(None, max_length=1000)
+
+
+class TaskUpdate(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=255)
+    kind: Literal["weighing", "inspection", "treatment", "other"] | None = None
+    due_at: datetime | None = None
+    note: str | None = Field(None, max_length=1000)
+
+
+class TaskOut(BaseModel):
+    id: str                       # "t-12" (задача) или "v-5" (вакцинация)
+    source: str                   # task | vaccination
+    kind: str                     # weighing | inspection | treatment | other | vaccination
+    title: str
+    note: str | None = None
+    due_at: datetime | None = None
+    done_at: datetime | None = None
+    status: str                   # upcoming | overdue | done
+    animal_id: int | None = None
+    animal_label: str | None = None
+    can_complete: bool
+
+
+class NotificationOut(ORM):
+    id: int
+    kind: str
+    title: str
+    body: str | None = None
+    animal_id: int | None = None
+    is_read: bool
+    created_at: datetime

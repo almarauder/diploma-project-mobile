@@ -73,13 +73,19 @@ class IszhSqlClient:
                 event_date = EXCLUDED.event_date,
                 certificate_num = EXCLUDED.certificate_num
             RETURNING id""", d)
+    def find_owner(self, iin_bin: str) -> dict | None:
+        """Владелец в ИСЖ по ИИН/БИН (для проверки при регистрации)."""
+        with self.engine.connect() as conn:
+            row = conn.execute(text("SELECT id, phone FROM iszh.owners WHERE iin_bin = :i"),
+                               {"i": iin_bin}).mappings().first()
+        return dict(row) if row else None
 
 
 class IszhHttpClient:
     """Заглушка под настоящий API государственной ИСЖ.
     Методы и аргументы те же, что у IszhSqlClient: когда будет доступ к API,
     реализуем их здесь через httpx, остальной код менять не придётся."""
-
+    def find_owner(self, iin_bin): raise NotImplementedError("API ИСЖ ещё не подключён")
     def upsert_owner(self, d): raise NotImplementedError("API ИСЖ ещё не подключён")
     def upsert_animal(self, d): raise NotImplementedError("API ИСЖ ещё не подключён")
     def add_movement(self, d): raise NotImplementedError("API ИСЖ ещё не подключён")
