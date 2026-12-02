@@ -1,21 +1,81 @@
 import 'package:go_router/go_router.dart';
 
+import '../../features/animals/domain/animal_filters.dart';
+import '../../features/animals/presentation/animal_filters_screen.dart';
+import '../../features/animals/presentation/animals_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/verify_screen.dart';
+import '../../features/home/presentation/home_screen.dart';
+import '../navigation/main_shell.dart';
+import '../widgets/placeholder_screen.dart';
 
 // TODO: redirect по токену -> /home, иначе /login
 final appRouter = GoRouter(
   initialLocation: '/login',
   routes: [
-    // Корень всегда ведёт на вход (позже здесь будет проверка токена)
     GoRoute(path: '/', redirect: (_, __) => '/login'),
     GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
     GoRoute(
       path: '/verify',
       builder: (_, state) => VerifyScreen(phone: state.extra as String? ?? ''),
     ),
-    // GoRoute(path: '/home', ...),       // нижняя навигация
-    // GoRoute(path: '/animals', ...),
-    // GoRoute(path: '/ai-agent', ...),
+
+    // Полноэкранные страницы без нижней навигации
+    GoRoute(
+      path: '/animal-filters',
+      builder: (_, state) => AnimalFiltersScreen(
+        args:
+            state.extra as AnimalFiltersArgs? ??
+            const AnimalFiltersArgs(
+              initial: AnimalFilters(),
+              animals: [],
+              pens: [],
+            ),
+      ),
+    ),
+
+    // Основное приложение с нижней навигацией (5 вкладок)
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, shell) => MainShell(navigationShell: shell),
+      branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(path: '/home', builder: (_, __) => const HomeScreen()),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/animals',
+              builder: (_, __) => const AnimalsScreen(),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/scan',
+              builder: (_, __) => const PlaceholderScreen(title: 'Штрихкод'),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/ai-agent',
+              builder: (_, __) => const PlaceholderScreen(title: 'ИИ-агент'),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/profile',
+              builder: (_, __) => const PlaceholderScreen(title: 'Профиль'),
+            ),
+          ],
+        ),
+      ],
+    ),
   ],
 );

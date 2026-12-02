@@ -1,0 +1,148 @@
+import 'package:flutter/material.dart';
+
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/image_placeholder.dart';
+import '../../domain/animal.dart';
+
+class AnimalCard extends StatelessWidget {
+  const AnimalCard({super.key, required this.animal, this.onTap});
+
+  final Animal animal;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: AppColors.neutral0,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: AppColors.neutral200),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.green900.withAlpha(14),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            _Photo(photo: animal.photo),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          animal.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.neutral900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        animal.tag,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.green700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${animal.species.label} · ${animal.breed} · ${animal.ageText}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.neutral600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  _StatusChip(status: animal.status),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            const Icon(
+              Icons.chevron_right,
+              size: 24,
+              color: AppColors.neutral900,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Photo extends StatelessWidget {
+  const _Photo({required this.photo});
+
+  final String? photo;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = photo;
+    return SizedBox(
+      width: 64,
+      height: 76,
+      child: p == null
+          ? const ImagePlaceholder(
+              label: 'ФОТО',
+              iconSize: 22,
+              borderRadius: 16,
+            )
+          : ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: p.startsWith('http')
+                  ? Image.network(p, fit: BoxFit.cover)
+                  : Image.asset(p, fit: BoxFit.cover),
+            ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.status});
+
+  final AnimalStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = switch (status) {
+      AnimalStatus.healthy => (AppColors.successBg, AppColors.successText),
+      AnimalStatus.sick => (AppColors.errorBg, AppColors.errorText),
+      AnimalStatus.needsVaccination => (
+        AppColors.warningBg,
+        AppColors.warningText,
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        status.label,
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
+      ),
+    );
+  }
+}

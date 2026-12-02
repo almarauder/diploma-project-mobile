@@ -89,7 +89,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
       await _repo.verifyCode(widget.phone, _controller.text);
       if (!mounted) return;
       // TODO: context.go('/home');
-      _snack('Номер подтверждён');
+      context.go('/home');
     } catch (_) {
       if (!mounted) return;
       setState(() => _hasError = true);
