@@ -3,6 +3,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.routers.notifications import push_notification
+from datetime import datetime, timezone
 
 from app import models, schemas
 from app.database import get_db
@@ -129,6 +130,10 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
     payload = data.model_dump(exclude_none=True)
     initial_weight = payload.pop("weight_kg", None)
 
+    # Если inj_number не передан — берём его из tag_number
+    if not payload.get("inj_number") and payload.get("tag_number"):
+        payload["inj_number"] = payload["tag_number"]
+
     if not is_staff(user):
         payload["owner_id"] = user.id
     else:
@@ -141,6 +146,10 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
     db.add(animal)
     try:
         db.flush()
+        # Если ни inj_number, ни tag_number не передали — генерируем номер, чтобы ИСЖ не пропустил запись
+        if not animal.inj_number:
+            animal.inj_number = f"KZA{animal.id:010d}"
+
         if initial_weight is not None:
             db.add(models.WeightHistory(
                 animal_id=animal.id,
@@ -213,6 +222,9 @@ def update_animal(animal_id: int, data: schemas.AnimalUpdate,
         updates.pop("owner_id", None)          # смена владельца только через перемещение
     if animal.iszh_id:
         updates.pop("inj_number", None)        # номер ИНЖ уже зарегистрирован в ИСЖ
+    elif not animal.inj_number and not updates.get("inj_number") and updates.get("tag_number"):
+        updates["inj_number"] = updates["tag_number"]  # подтягиваем ИНЖ из номера бирки при обновлении
+
     _check_placement(db, user, updates.get("farm_id"), updates.get("pen_id"))
     for key, value in updates.items():
         setattr(animal, key, value)
