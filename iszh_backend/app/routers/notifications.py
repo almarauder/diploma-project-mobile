@@ -13,31 +13,108 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 OVERDUE_WINDOW_DAYS = 60
 
 
+def push_notification(
+    db: Session,
+    user_id: int,
+    kind: str,
+    title: str,
+    body: str | None = None,
+    animal_id: int | None = None,
+    dedupe_key: str | None = None,
+) -> None:
+    """Безопасно записывает уведомление в БД без дублей."""
+    if not user_id:
+        return
+    key = dedupe_key or f"{kind}-{user_id}-{int(datetime.now(timezone.utc).timestamp())}"
+    stmt = (
+        pg_insert(models.Notification.__table__)
+        .values(
+            user_id=user_id,
+            kind=kind[:20],
+            title=title,
+            body=body,
+            animal_id=animal_id,
+            dedupe_key=key[:100],
+        )
+        .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
+    )
+    db.execute(stmt)
+
+
 def refresh_notifications(db: Session, user: models.User) -> None:
-    """Создаёт уведомления о просроченном. Повторный вызов дублей не даёт."""
+    """Создаёт уведомления о предстоящих/просроченных событиях. Повторный вызов дублей не даёт."""
     now = datetime.now(timezone.utc)
     since = now - timedelta(days=OVERDUE_WINDOW_DAYS)
+    tomorrow_end = now + timedelta(hours=36)
     T, V, A = models.Task, models.Vaccination, models.Animal
     rows = []
 
+    # 1. Задачи (включая осмотры: «Животному нужен осмотр»)
     for t in db.scalars(select(T).where(T.user_id == user.id, T.done_at.is_(None),
-                                        T.due_at < now, T.due_at > since).limit(50)):
-        rows.append({"user_id": user.id, "kind": "task", "title": "Просрочена задача",
-                     "body": t.title, "animal_id": t.animal_id, "dedupe_key": f"overdue-task-{t.id}"})
+                                        T.due_at <= tomorrow_end, T.due_at > since).limit(50)):
+        if t.kind == "inspection":
+            rows.append({
+                "user_id": user.id,
+                "kind": "inspection",
+                "title": "Животному нужен осмотр",
+                "body": t.title,
+                "animal_id": t.animal_id,
+                "dedupe_key": f"task-insp-{t.id}",
+            })
+        elif t.due_at < now:
+            rows.append({
+                "user_id": user.id,
+                "kind": "task",
+                "title": "Просрочена задача",
+                "body": t.title,
+                "animal_id": t.animal_id,
+                "dedupe_key": f"overdue-task-{t.id}",
+            })
 
-    vq = (select(V, A.inj_number).join(A, A.id == V.animal_id)
-          .where(V.animal_id.in_(accessible_animal_ids(user)), V.status == "planned",
-                 V.planned_at < now, V.planned_at > since).limit(50))
+    # 2. Вакцинации (завтра или просрочены: «Вакцинация от ... завтра»)
+    vq = (
+        select(V, A.inj_number, A.tag_number)
+        .join(A, A.id == V.animal_id)
+        .where(
+            V.animal_id.in_(accessible_animal_ids(user)),
+            func.lower(V.status) == "planned",
+            V.planned_at <= tomorrow_end,
+            V.planned_at > since,
+        )
+        .limit(50)
+    )
     if is_staff(user):
-        vq = vq.where(V.vet_id == user.id)          # ветеринару только его вакцинации, не всей системы
-    for v, inj in db.execute(vq):
-        rows.append({"user_id": user.id, "kind": "vaccination", "title": "Просрочена вакцинация",
-                     "body": f"{v.vaccine_name} · {inj or v.animal_id}", "animal_id": v.animal_id,
-                     "dedupe_key": f"overdue-vac-{v.id}"})
+        vq = vq.where(V.vet_id == user.id)
+
+    for v, inj, tag in db.execute(vq):
+        label = inj or tag or f"ID {v.animal_id}"
+        planned_dt = v.planned_at.replace(tzinfo=timezone.utc) if v.planned_at.tzinfo is None else v.planned_at
+        if planned_dt >= now:
+            when_str = planned_dt.strftime("%d.%m, %H:%M")
+            rows.append({
+                "user_id": user.id,
+                "kind": "vaccination",
+                "title": f"Вакцинация ({v.vaccine_name}) скоро",
+                "body": f"{when_str} · Бирка №{label}",
+                "animal_id": v.animal_id,
+                "dedupe_key": f"upcoming-vac-{v.id}",
+            })
+        else:
+            rows.append({
+                "user_id": user.id,
+                "kind": "vaccination",
+                "title": "Просрочена вакцинация",
+                "body": f"{v.vaccine_name} · Бирка №{label}",
+                "animal_id": v.animal_id,
+                "dedupe_key": f"overdue-vac-{v.id}",
+            })
 
     if rows:
-        db.execute(pg_insert(models.Notification.__table__).values(rows)
-                   .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"]))
+        db.execute(
+            pg_insert(models.Notification.__table__)
+            .values(rows)
+            .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
+        )
         db.commit()
 
 

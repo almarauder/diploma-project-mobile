@@ -11,6 +11,7 @@ from app import models, schemas
 from app.config import settings
 from app.database import get_db
 from app.iszh_client import get_client
+from app.routers.notifications import push_notification
 from app.security import create_token, decode_token, hash_value, same
 from app.sms import SmsError, send_sms
 
@@ -62,6 +63,27 @@ def client_ip(request: Request) -> str:
     fwd = request.headers.get("x-forwarded-for")
     ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "unknown")
     return ip[:64]
+
+
+def _notify_login(db: Session, user_id: int, request: Request) -> None:
+    ua = (request.headers.get("user-agent") or "").lower()
+    if "android" in ua:
+        platform = "Android"
+    elif "iphone" in ua or "ipad" in ua or "ios" in ua:
+        platform = "iOS"
+    else:
+        platform = "Устройство"
+
+    almaty_tz = timezone(timedelta(hours=5))
+    time_str = datetime.now(almaty_tz).strftime("%H:%M")
+
+    push_notification(
+        db,
+        user_id=user_id,
+        kind="security",
+        title="Новый вход в аккаунт",
+        body=f"{platform} · {time_str}",
+    )
 
 
 def find_user_by_phone(db: Session, phone: str) -> models.User | None:
@@ -119,7 +141,7 @@ def send_code(data: schemas.PhoneIn, request: Request, db: Session = Depends(get
 
 
 @router.post("/verify-code", response_model=schemas.VerifyOut)
-def verify_code(data: schemas.VerifyIn, db: Session = Depends(get_db)):
+def verify_code(data: schemas.VerifyIn, request: Request, db: Session = Depends(get_db)):
     phone = normalize_phone(data.phone)
     now = datetime.now(timezone.utc)
     C = models.AuthCode
@@ -147,12 +169,14 @@ def verify_code(data: schemas.VerifyIn, db: Session = Depends(get_db)):
 
     user = find_user_by_phone(db, phone)
     if user:
+        _notify_login(db, user.id, request)
         return schemas.VerifyOut(is_new=False, tokens=issue_tokens(db, user))
     return schemas.VerifyOut(is_new=True,
                              registration_token=create_token(phone, "register", timedelta(minutes=15)))
 
+
 @router.post("/register", response_model=schemas.TokensOut)
-def register(data: schemas.RegisterIn, db: Session = Depends(get_db)):
+def register(data: schemas.RegisterIn, request: Request, db: Session = Depends(get_db)):
     if not data.consent:
         raise HTTPException(422, "Необходимо согласие на обработку персональных данных")
     phone = decode_token(data.registration_token, "register")["sub"]
@@ -186,6 +210,7 @@ def register(data: schemas.RegisterIn, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(409, "Не удалось создать пользователя")
     db.refresh(user)
+    _notify_login(db, user.id, request)
     return issue_tokens(db, user)
 
 
