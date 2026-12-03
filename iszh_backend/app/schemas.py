@@ -178,7 +178,7 @@ class PhoneIn(BaseModel):
 
 
 class VerifyIn(PhoneIn):
-    code: str = Field(pattern=r"^\d{6}$")
+    code: str = Field(pattern=r"^\d{4}$")
 
 
 class RegisterIn(BaseModel):
