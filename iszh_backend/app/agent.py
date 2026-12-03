@@ -27,9 +27,14 @@ SYSTEM_PROMPT = """Ты — ИИ-помощник мобильного прил�
 
 
 def _fn(name, description, properties, required=None):
-    return {"type": "function", "function": {
-        "name": name, "description": description,
-        "parameters": {"type": "object", "properties": properties, "required": required or []}}}
+    fn = {"name": name, "description": description}
+    if properties:
+        fn["parameters"] = {
+            "type": "object",
+            "properties": properties,
+            "required": required or [],
+        }
+    return {"type": "function", "function": fn}
 
 
 TOOLS = [
