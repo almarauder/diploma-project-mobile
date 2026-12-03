@@ -1,7 +1,6 @@
 from datetime import date, datetime
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
-
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class ORM(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -45,13 +44,13 @@ class AnimalBase(BaseModel):
     rfid_chip: str | None = None
     name: str | None = None
     photo_url: str | None = None
-    species_id: int | None = None
-    breed_id: int | None = None
-    gender: str | None = None
+    species_id: int | None = Field(None, gt=0)
+    breed_id: int | None = Field(None, gt=0)
+    gender: Literal["M", "F"] | None = None
     birth_date: date | None = None
-    owner_id: int | None = None
-    farm_id: int | None = None
-    pen_id: int | None = None
+    owner_id: int | None = Field(None, gt=0)
+    farm_id: int | None = Field(None, gt=0)
+    pen_id: int | None = Field(None, gt=0)
     health_status: str | None = None
     status: str | None = None
     notes: str | None = Field(None, max_length=2000)
@@ -60,9 +59,30 @@ class AnimalBase(BaseModel):
     identification_date: date | None = None
     kato_code: str | None = None
 
+    @field_validator(
+        "tag_number", "inj_number", "rfid_chip", "name", "photo_url",
+        "color_suit", "mother_inj", "kato_code", mode="before"
+    )
+    @classmethod
+    def empty_str_to_none(cls, v):
+        if isinstance(v, str) and v.strip() == "":
+            return None
+        return v
+
+    @field_validator("gender", "health_status", "status", mode="before")
+    @classmethod
+    def normalize_upper(cls, v):
+        if isinstance(v, str):
+            v = v.strip().upper()
+            return v if v else None
+        return v
+
 
 class AnimalCreate(AnimalBase):
-    pass
+    species_id: int = Field(..., gt=0)
+    gender: Literal["M", "F"]
+    health_status: str = "HEALTHY"
+    status: str = "ACTIVE"
 
 
 class AnimalUpdate(AnimalBase):

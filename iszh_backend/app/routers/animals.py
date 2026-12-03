@@ -105,23 +105,41 @@ def get_animal(animal_id: int, user: models.User = Depends(current_user), db: Se
     return get_animal_for(db, user, animal_id)
 
 
+def _raise_animal_integrity_error(err: IntegrityError):
+    msg = str(err.orig).lower()
+    if "inj_number" in msg:
+        raise HTTPException(409, "Животное с таким номером ИНЖ уже существует")
+    if "rfid_chip" in msg:
+        raise HTTPException(409, "Животное с таким RFID-чипом уже существует")
+    if "species_id" in msg:
+        raise HTTPException(409, "Указан несуществующий вид животного (species_id)")
+    if "breed_id" in msg:
+        raise HTTPException(409, "Указана несуществующая порода (breed_id)")
+    if "kato_code" in msg:
+        raise HTTPException(409, "Указан неверный код КАТО (kato_code)")
+    if "farm_id" in msg or "pen_id" in msg:
+        raise HTTPException(409, "Указано несуществующее хозяйство или загон")
+    raise HTTPException(409, f"Ошибка целостности данных: {err.orig}")
+
+
 @router.post("", response_model=schemas.AnimalOut, status_code=201)
 def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(current_user),
                   db: Session = Depends(get_db)):
     payload = data.model_dump(exclude_none=True)
     if not is_staff(user):
         payload["owner_id"] = user.id          # нельзя создать животное «на чужое имя»
+    if not payload.get("kato_code") and user.kato_code:
+        payload["kato_code"] = user.kato_code  # подставляем КАТО владельца, если не передан
     _check_placement(db, user, payload.get("farm_id"), payload.get("pen_id"))
     animal = models.Animal(**payload)
     db.add(animal)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as e:
         db.rollback()
-        raise HTTPException(409, "Номер ИНЖ / RFID уже существует или неверная ссылка (вид, порода, хозяйство)")
+        _raise_animal_integrity_error(e)
     db.refresh(animal)
     return animal
-
 
 @router.patch("/{animal_id}", response_model=schemas.AnimalOut)
 def update_animal(animal_id: int, data: schemas.AnimalUpdate,
@@ -137,12 +155,11 @@ def update_animal(animal_id: int, data: schemas.AnimalUpdate,
         setattr(animal, key, value)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as e:
         db.rollback()
-        raise HTTPException(409, "Конфликт уникальных значений или неверная ссылка")
+        _raise_animal_integrity_error(e)
     db.refresh(animal)
     return animal
-
 
 @router.delete("/{animal_id}", status_code=204)
 def delete_animal(animal_id: int, user: models.User = Depends(current_user),
