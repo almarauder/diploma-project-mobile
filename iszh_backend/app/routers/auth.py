@@ -19,7 +19,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 RESEND_SECONDS = 60
 MAX_CODES_PER_PHONE_HOUR = 5
 MAX_CODES_PER_IP_HOUR = 20
-MAX_ATTEMPTS = 5
+MAX_ATTEMPTS = 3
 
 
 def normalize_phone(raw: str) -> str:
@@ -100,7 +100,7 @@ def send_code(data: schemas.PhoneIn, request: Request, db: Session = Depends(get
         raise HTTPException(503, "Сервис входа временно недоступен, попробуйте позже")
 
     tests = test_codes()
-    code = tests.get(phone) or f"{secrets.randbelow(10**6):06d}"
+    code = tests.get(phone) or f"{secrets.randbelow(10**4):04d}"
     db.execute(delete(C).where(C.created_at < now - timedelta(days=2)))
     row = C(phone=phone, code_hash=hash_value(code), ip=ip,
             expires_at=now + timedelta(minutes=settings.SMS_CODE_TTL_MIN))
@@ -123,10 +123,21 @@ def verify_code(data: schemas.VerifyIn, db: Session = Depends(get_db)):
     phone = normalize_phone(data.phone)
     now = datetime.now(timezone.utc)
     C = models.AuthCode
+
+    # FOR UPDATE: параллельные запросы по одному коду идут по очереди, счётчик попыток не обойти
     row = db.scalar(select(C).where(C.phone == phone, C.used.is_(False), C.expires_at > now)
-                    .order_by(C.created_at.desc()).limit(1))
+                    .order_by(C.created_at.desc()).limit(1).with_for_update())
     if row is None or row.attempts >= MAX_ATTEMPTS:
+        db.rollback()
         raise HTTPException(400, "Код не найден или истёк, запросите новый")
+
+    # общий лимит неверных попыток по номеру за час, сколько бы кодов ни запрашивали
+    failed = db.scalar(select(func.coalesce(func.sum(C.attempts), 0))
+                       .where(C.phone == phone, C.created_at > now - timedelta(hours=1)))
+    if failed >= 10:
+        db.rollback()
+        raise HTTPException(429, "Слишком много неверных попыток, попробуйте позже")
+
     if not same(row.code_hash, hash_value(data.code)):
         row.attempts += 1
         db.commit()
@@ -139,7 +150,6 @@ def verify_code(data: schemas.VerifyIn, db: Session = Depends(get_db)):
         return schemas.VerifyOut(is_new=False, tokens=issue_tokens(db, user))
     return schemas.VerifyOut(is_new=True,
                              registration_token=create_token(phone, "register", timedelta(minutes=15)))
-
 
 @router.post("/register", response_model=schemas.TokensOut)
 def register(data: schemas.RegisterIn, db: Session = Depends(get_db)):
