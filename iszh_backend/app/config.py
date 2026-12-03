@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "gemini-2.5-flash"
     LLM_API_KEY: str = ""
     CHAT_LIMIT_PER_HOUR: int = 30
-    CHAT_API_DAYS: int = 100
+    CHAT_LIMIT_PER_DAY: int = 100
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
