@@ -31,7 +31,7 @@ class Settings(BaseSettings):
 
     # ИИ
     LLM_BASE_URL: str = 'https://generativelanguage.googleapis.com/v1beta/openai'
-    LLM_MODEL: str = "gemini-2.5-flash"
+    LLM_MODEL: str = "gemini-3.5-flash-lite"
     LLM_API_KEY: str = ""
     CHAT_LIMIT_PER_HOUR: int = 30
     CHAT_LIMIT_PER_DAY: int = 100
