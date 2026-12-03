@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from app.routers.notifications import push_notification
 
 from app import models, schemas
 from app.database import get_db
@@ -129,18 +130,17 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
     initial_weight = payload.pop("weight_kg", None)
 
     if not is_staff(user):
-        payload["owner_id"] = user.id          # нельзя создать животное «на чужое имя»
+        payload["owner_id"] = user.id
     else:
-        payload.setdefault("owner_id", user.id) # если админ/вет не указал владельца — ставим его самого
-       # нельзя создать животное «на чужое имя»
+        payload.setdefault("owner_id", user.id)
     if not payload.get("kato_code") and user.kato_code:
-        payload["kato_code"] = user.kato_code  # подставляем КАТО владельца, если не передан
+        payload["kato_code"] = user.kato_code
     _check_placement(db, user, payload.get("farm_id"), payload.get("pen_id"))
 
     animal = models.Animal(**payload)
     db.add(animal)
     try:
-        db.flush()  # получаем animal.id до коммита, чтобы привязать вес
+        db.flush()
         if initial_weight is not None:
             db.add(models.WeightHistory(
                 animal_id=animal.id,
@@ -148,6 +148,54 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
                 method="manual",
                 note="Начальный вес при регистрации",
             ))
+
+        # Формируем красивое описание как на макете: "Бирка №0458 · КРС · загон №3"
+        tag = animal.inj_number or animal.tag_number or f"ID {animal.id}"
+        parts = [f"Бирка №{tag}"]
+        if animal.species_id:
+            sp = db.get(models.Species, animal.species_id)
+            if sp:
+                parts.append(sp.name_ru)
+        if animal.pen_id:
+            pen = db.get(models.Pen, animal.pen_id)
+            if pen:
+                parts.append(pen.name)
+
+        # 1) Уведомление о добавлении животного
+        push_notification(
+            db,
+            user_id=animal.owner_id,
+            kind="animal_added",
+            title="Новое животное добавлено",
+            body=" · ".join(parts),
+            animal_id=animal.id,
+            dedupe_key=f"animal-added-{animal.id}",
+        )
+
+        # 2) Если указана мать (mother_inj) — фиксируем отёл
+        if animal.mother_inj:
+            push_notification(
+                db,
+                user_id=animal.owner_id,
+                kind="calving",
+                title="Зарегистрирован отёл",
+                body=f"Мать №{animal.mother_inj} · проверьте бирку телёнка",
+                animal_id=animal.id,
+                dedupe_key=f"calving-{animal.id}",
+            )
+
+        # 3) Если животное добавлено со статусом Болен (SICK) — нужен осмотр
+        if animal.health_status == "SICK":
+            push_notification(
+                db,
+                user_id=animal.owner_id,
+                kind="inspection",
+                title="Животному нужен осмотр",
+                body=f"Бирка №{tag} · статус: Болен",
+                animal_id=animal.id,
+                dedupe_key=f"sick-create-{animal.id}",
+            )
+
         db.commit()
     except IntegrityError as e:
         db.rollback()
@@ -168,6 +216,19 @@ def update_animal(animal_id: int, data: schemas.AnimalUpdate,
     _check_placement(db, user, updates.get("farm_id"), updates.get("pen_id"))
     for key, value in updates.items():
         setattr(animal, key, value)
+
+    if updates.get("health_status") == "SICK":
+        tag = animal.inj_number or animal.tag_number or f"ID {animal.id}"
+        push_notification(
+            db,
+            user_id=animal.owner_id,
+            kind="inspection",
+            title="Животному нужен осмотр",
+            body=f"Бирка №{tag} · статус изменён на Болен",
+            animal_id=animal.id,
+            dedupe_key=f"sick-upd-{animal.id}-{int(datetime.now(timezone.utc).timestamp())}",
+        )
+
     try:
         db.commit()
     except IntegrityError as e:
@@ -175,6 +236,7 @@ def update_animal(animal_id: int, data: schemas.AnimalUpdate,
         _raise_animal_integrity_error(e)
     db.refresh(animal)
     return animal
+
 
 @router.delete("/{animal_id}", status_code=204)
 def delete_animal(animal_id: int, user: models.User = Depends(current_user),
