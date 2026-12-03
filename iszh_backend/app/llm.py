@@ -13,11 +13,15 @@ def chat(messages: list[dict], tools: list[dict] | None = None) -> dict:
     try:
         r = httpx.post(
             f"{settings.LLM_BASE_URL.rstrip('/')}/chat/completions",
-            headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
+            headers={"Authorization": f"Bearer {settings.LLM_API_KEY.strip()}"},
             json=body, timeout=60,
         )
-        r.raise_for_status()
+        if r.is_error:
+            print(f"LLM API error {r.status_code}: {r.text[:500]}")
+            raise HTTPException(502, "ИИ-сервис временно недоступен")
         return r.json()["choices"][0]["message"]
+    except HTTPException:
+        raise
     except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
         print("LLM error:", repr(e)[:300])
         raise HTTPException(502, "ИИ-сервис временно недоступен")
