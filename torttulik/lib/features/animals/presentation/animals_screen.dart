@@ -108,6 +108,11 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
     setState(() => _filters = _filters.copyWith(species: next));
   }
 
+  Future<void> _openAddAnimal() async {
+    final added = await context.push<bool>('/animals/new');
+    if (added == true) _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -169,7 +174,7 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
               right: 20,
               bottom: 16,
               child: GestureDetector(
-                onTap: () {}, // TODO: добавить животное (POST /animals)
+                onTap: _openAddAnimal,
                 child: Container(
                   width: 56,
                   height: 56,
@@ -359,10 +364,7 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               itemCount: items.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (_, i) => AnimalCard(
-                animal: items[i],
-                onTap: () {}, // TODO: экран животного (GET /animals/{id}/card)
-              ),
+              itemBuilder: (_, i) => AnimalCard(animal: items[i], onTap: () {}),
             ),
     );
   }

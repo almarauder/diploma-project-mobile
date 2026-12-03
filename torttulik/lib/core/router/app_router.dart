@@ -2,22 +2,43 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/animals/domain/animal_filters.dart';
 import '../../features/animals/presentation/animal_filters_screen.dart';
+import '../../features/animals/presentation/animal_form_screen.dart';
 import '../../features/animals/presentation/animals_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
+import '../../features/auth/presentation/register_screen.dart';
 import '../../features/auth/presentation/verify_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
+import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/tasks/presentation/tasks_screen.dart';
+import '../auth/auth_store.dart';
 import '../navigation/main_shell.dart';
 import '../widgets/placeholder_screen.dart';
 
-// TODO: redirect по токену -> /home, иначе /login
 final appRouter = GoRouter(
   initialLocation: '/login',
+  // Роутер слушает AuthStore: вошли — открывается главная, токен пропал — экран входа
+  refreshListenable: AuthStore.instance,
+  redirect: (context, state) {
+    final loggedIn = AuthStore.instance.isLoggedIn;
+    final loc = state.matchedLocation;
+    final isAuthRoute =
+        loc == '/login' || loc == '/verify' || loc == '/register';
+
+    if (!loggedIn && !isAuthRoute) return '/login';
+    if (loggedIn && (isAuthRoute || loc == '/')) return '/home';
+    return null;
+  },
   routes: [
     GoRoute(path: '/', redirect: (_, __) => '/login'),
     GoRoute(path: '/login', builder: (_, __) => const LoginScreen()),
     GoRoute(
       path: '/verify',
       builder: (_, state) => VerifyScreen(phone: state.extra as String? ?? ''),
+    ),
+    GoRoute(
+      path: '/register',
+      builder: (_, state) =>
+          RegisterScreen(registrationToken: state.extra as String? ?? ''),
     ),
 
     // Полноэкранные страницы без нижней навигации
@@ -40,7 +61,14 @@ final appRouter = GoRouter(
       branches: [
         StatefulShellBranch(
           routes: [
-            GoRoute(path: '/home', builder: (_, __) => const HomeScreen()),
+            GoRoute(
+              path: '/home',
+              builder: (_, __) => const HomeScreen(),
+              routes: [
+                // Открывается внутри вкладки «Главная» — нижняя навигация остаётся
+                GoRoute(path: 'tasks', builder: (_, __) => const TasksScreen()),
+              ],
+            ),
           ],
         ),
         StatefulShellBranch(
@@ -48,6 +76,12 @@ final appRouter = GoRouter(
             GoRoute(
               path: '/animals',
               builder: (_, __) => const AnimalsScreen(),
+              routes: [
+                GoRoute(
+                  path: 'new',
+                  builder: (_, __) => const AnimalFormScreen(),
+                ),
+              ],
             ),
           ],
         ),
@@ -71,7 +105,7 @@ final appRouter = GoRouter(
           routes: [
             GoRoute(
               path: '/profile',
-              builder: (_, __) => const PlaceholderScreen(title: 'Профиль'),
+              builder: (_, __) => const ProfileScreen(),
             ),
           ],
         ),

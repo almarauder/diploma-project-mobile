@@ -56,6 +56,15 @@ class ScheduleCard extends StatelessWidget {
   }
 }
 
+IconData _iconFor(String kind) {
+  final k = kind.toLowerCase();
+  if (k.contains('vacc')) return Icons.vaccines_outlined;
+  if (k.contains('weigh')) return Icons.monitor_weight_outlined;
+  if (k.contains('inspect')) return Icons.fact_check_outlined;
+  if (k.contains('treat')) return Icons.healing_outlined;
+  return Icons.task_alt_outlined;
+}
+
 class _TaskTile extends StatelessWidget {
   const _TaskTile({required this.task});
 
@@ -63,8 +72,11 @@ class _TaskTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = task.today ? AppColors.warningText : AppColors.successText;
-    final bg = task.today ? AppColors.warningBg : AppColors.successBg;
+    final (fg, bg) = switch (task.tone) {
+      TaskTone.normal => (AppColors.successText, AppColors.successBg),
+      TaskTone.today => (AppColors.warningText, AppColors.warningBg),
+      TaskTone.overdue => (AppColors.errorText, AppColors.errorBg),
+    };
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -77,7 +89,7 @@ class _TaskTile extends StatelessWidget {
               color: bg,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(Icons.vaccines_outlined, size: 22, color: fg),
+            child: Icon(_iconFor(task.kind), size: 22, color: fg),
           ),
           const SizedBox(width: 12),
           Expanded(

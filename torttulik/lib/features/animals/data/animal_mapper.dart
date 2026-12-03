@@ -20,12 +20,14 @@ Species speciesFromName(String? name) {
 Sex? sexFromGender(String? gender) {
   final s = (gender ?? '').toLowerCase().trim();
   if (s.isEmpty) return null;
-  if (s.startsWith('f') ||
+  if (s == 'ж' ||
+      s.startsWith('f') ||
       s.contains('жен') ||
       s.contains('самк') ||
       s.contains('коров'))
     return Sex.female;
-  if (s.startsWith('m') ||
+  if (s == 'м' ||
+      s.startsWith('m') ||
       s.contains('муж') ||
       s.contains('самец') ||
       s.contains('бык'))

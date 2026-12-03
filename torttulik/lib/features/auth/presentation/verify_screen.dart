@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/phone_formatter.dart';
 import '../../../core/widgets/primary_button.dart';
@@ -75,6 +76,8 @@ class _VerifyScreenState extends State<VerifyScreen> {
             ? 'Код отправлен по SMS'
             : 'Код отправлен в WhatsApp',
       );
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.message);
     } catch (_) {
       if (mounted) _snack('Не удалось отправить код. Попробуйте ещё раз.');
     }
@@ -86,14 +89,36 @@ class _VerifyScreenState extends State<VerifyScreen> {
       _hasError = false;
     });
     try {
-      await _repo.verifyCode(widget.phone, _controller.text);
+      final result = await _repo.verifyCode(widget.phone, _controller.text);
       if (!mounted) return;
-      // TODO: context.go('/home');
-      context.go('/home');
+
+      if (result.isNew) {
+        final token = result.registrationToken;
+        if (token == null) {
+          _snack('Не удалось начать регистрацию. Попробуйте ещё раз.');
+        } else {
+          context.go('/register', extra: token);
+        }
+      } else {
+        context.go('/home');
+      }
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      final code = e.statusCode;
+      final wrongCode =
+          code == 400 ||
+          code == 401 ||
+          code == 403 ||
+          code == 404 ||
+          code == 422;
+      if (wrongCode) {
+        setState(() => _hasError = true);
+        _controller.clear();
+      } else {
+        _snack(e.message);
+      }
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _hasError = true);
-      _controller.clear();
+      if (mounted) _snack('Не удалось подтвердить номер. Попробуйте ещё раз.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -121,7 +146,7 @@ class _VerifyScreenState extends State<VerifyScreen> {
         child: SafeArea(
           child: SingleChildScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(12, 30, 20, 24),
+            padding: const EdgeInsets.fromLTRB(12, 4, 20, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -209,14 +234,6 @@ class _VerifyScreenState extends State<VerifyScreen> {
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
                       const SizedBox(height: 16),
                       ChannelSwitch(
                         value: _channel,

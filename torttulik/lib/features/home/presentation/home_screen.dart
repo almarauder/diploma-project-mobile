@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/auth/auth_store.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_ru.dart';
-import '../data/home_mock.dart';
 import '../data/home_repository.dart';
 import '../domain/home_data.dart';
 import 'widgets/farm_summary_card.dart';
@@ -73,6 +73,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
+    final name = _data?.userName ?? AuthStore.instance.userName;
+    final greeting = name == null ? 'Здравствуйте' : 'Здравствуйте, $name';
 
     return Container(
       decoration: const BoxDecoration(
@@ -93,7 +95,6 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ── Шапка ──
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -101,9 +102,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Здравствуйте, ${HomeMock.userName}',
-                            style: TextStyle(
+                          Text(
+                            greeting,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
                               fontSize: 24,
                               fontWeight: FontWeight.w800,
                               color: AppColors.green800,
@@ -122,7 +125,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
-                    const _BellButton(),
+                    _BellButton(
+                      hasUnread: (_data?.unreadNotifications ?? 0) > 0,
+                    ),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -247,7 +252,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           GestureDetector(
-            onTap: () {}, // TODO: экран всех задач
+            onTap: () => context.go('/home/tasks'),
             child: const Text(
               'Все задачи →',
               style: TextStyle(
@@ -290,7 +295,9 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _BellButton extends StatelessWidget {
-  const _BellButton();
+  const _BellButton({required this.hasUnread});
+
+  final bool hasUnread;
 
   @override
   Widget build(BuildContext context) {
@@ -310,18 +317,19 @@ class _BellButton extends StatelessWidget {
             size: 24,
             color: AppColors.green700,
           ),
-          Positioned(
-            top: 11,
-            right: 12,
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: const BoxDecoration(
-                color: AppColors.errorText,
-                shape: BoxShape.circle,
+          if (hasUnread)
+            Positioned(
+              top: 11,
+              right: 12,
+              child: Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: AppColors.errorText,
+                  shape: BoxShape.circle,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/svg.dart';
 
 import '../theme/app_colors.dart';
 
@@ -20,11 +21,11 @@ class AppBottomNav extends StatelessWidget {
   final ValueChanged<int> onTap;
 
   static const _items = [
-    _NavItem('Главная', 'assets/images/home.png'),
-    _NavItem('Животные', 'assets/images/livestock_icon.png'),
-    _NavItem('Штрихкод', 'assets/images/qr_code.png'),
-    _NavItem('ИИ-агент', 'assets/images/ai_agent.png'),
-    _NavItem('Профиль', 'assets/images/profile.png'),
+    _NavItem('Главная', 'assets/images/home_icon.svg'),
+    _NavItem('Животные', 'assets/images/livestock_icon.svg'),
+    _NavItem('Штрихкод', 'assets/images/qr_code.svg'),
+    _NavItem('ИИ-агент', 'assets/images/ai_icon.svg'),
+    _NavItem('Профиль', 'assets/images/profile_icon.svg'),
   ];
 
   @override
@@ -83,7 +84,12 @@ class _Tab extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
             ),
             child: Center(
-              child: ImageIcon(AssetImage(item.asset), size: 24, color: color),
+              child: SvgPicture.asset(
+                item.asset,
+                width: 22,
+                height: 22,
+                colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+              ),
             ),
           ),
           const SizedBox(height: 4),

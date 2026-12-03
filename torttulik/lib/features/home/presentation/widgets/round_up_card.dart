@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Карточка «Начать обход стада».
@@ -25,14 +25,20 @@ class RoundUpCard extends StatelessWidget {
             Container(
               width: 52,
               height: 52,
+              alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: AppColors.green700,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(
-                Icons.qr_code_scanner,
-                size: 26,
-                color: Colors.white,
+              child: SvgPicture.asset(
+                'assets/images/qr_code.svg',
+                width: 24,
+                height: 24,
+                fit: BoxFit.contain,
+                colorFilter: const ColorFilter.mode(
+                  Colors.white,
+                  BlendMode.srcIn,
+                ),
               ),
             ),
             const SizedBox(width: 14),
