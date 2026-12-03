@@ -130,6 +130,9 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
 
     if not is_staff(user):
         payload["owner_id"] = user.id          # нельзя создать животное «на чужое имя»
+    else:
+        payload.setdefault("owner_id", user.id) # если админ/вет не указал владельца — ставим его самого
+       # нельзя создать животное «на чужое имя»
     if not payload.get("kato_code") and user.kato_code:
         payload["kato_code"] = user.kato_code  # подставляем КАТО владельца, если не передан
     _check_placement(db, user, payload.get("farm_id"), payload.get("pen_id"))
