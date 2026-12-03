@@ -12,6 +12,13 @@ from app.security import accessible_animal_ids, current_user, is_staff
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 OVERDUE_WINDOW_DAYS = 60
 
+REMIND_DELTAS = {
+    "at_time": timedelta(0),
+    "15m": timedelta(minutes=15),
+    "1h": timedelta(hours=1),
+    "1d": timedelta(days=1),
+}
+
 
 def push_notification(
     db: Session,
@@ -46,32 +53,40 @@ def refresh_notifications(db: Session, user: models.User) -> None:
     now = datetime.now(timezone.utc)
     since = now - timedelta(days=OVERDUE_WINDOW_DAYS)
     tomorrow_end = now + timedelta(hours=36)
+    lookahead = now + timedelta(days=2)
     T, V, A = models.Task, models.Vaccination, models.Animal
     rows = []
 
-    # 1. Задачи (включая осмотры: «Животному нужен осмотр»)
+    # 1. Задачи: напоминания по расписанию + просроченные
     for t in db.scalars(select(T).where(T.user_id == user.id, T.done_at.is_(None),
-                                        T.due_at <= tomorrow_end, T.due_at > since).limit(50)):
-        if t.kind == "inspection":
+                                        T.due_at <= lookahead, T.due_at > since).limit(100)):
+        loc_part = f" · {t.location}" if getattr(t, "location", None) else ""
+
+        # А) Проверяем сработавшее напоминание (В момент события / За 15 мин / За 1 час / За 1 день)
+        delta = REMIND_DELTAS.get(getattr(t, "remind_before", "none"))
+        if delta is not None and (t.due_at - delta) <= now <= t.due_at:
+            due_local = t.due_at.astimezone(timezone(timedelta(hours=5))).strftime("%d.%m в %H:%M")
             rows.append({
                 "user_id": user.id,
-                "kind": "inspection",
-                "title": "Животному нужен осмотр",
-                "body": t.title,
+                "kind": "inspection" if t.kind == "inspection" else "task",
+                "title": f"Напоминание: {t.title}",
+                "body": f"Срок: {due_local}{loc_part}",
                 "animal_id": t.animal_id,
-                "dedupe_key": f"task-insp-{t.id}",
+                "dedupe_key": f"remind-task-{t.id}",
             })
-        elif t.due_at < now:
+
+        # Б) Если срок уже прошёл — уведомление о просрочке
+        if t.due_at < now:
             rows.append({
                 "user_id": user.id,
-                "kind": "task",
-                "title": "Просрочена задача",
-                "body": t.title,
+                "kind": "inspection" if t.kind == "inspection" else "task",
+                "title": "Животному нужен осмотр" if t.kind == "inspection" else "Просрочена задача",
+                "body": f"{t.title}{loc_part}",
                 "animal_id": t.animal_id,
                 "dedupe_key": f"overdue-task-{t.id}",
             })
 
-    # 2. Вакцинации (завтра или просрочены: «Вакцинация от ... завтра»)
+    # 2. Вакцинации (завтра или просрочены)
     vq = (
         select(V, A.inj_number, A.tag_number)
         .join(A, A.id == V.animal_id)
