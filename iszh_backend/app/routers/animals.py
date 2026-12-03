@@ -126,20 +126,32 @@ def _raise_animal_integrity_error(err: IntegrityError):
 def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(current_user),
                   db: Session = Depends(get_db)):
     payload = data.model_dump(exclude_none=True)
+    initial_weight = payload.pop("weight_kg", None)
+
     if not is_staff(user):
         payload["owner_id"] = user.id          # нельзя создать животное «на чужое имя»
     if not payload.get("kato_code") and user.kato_code:
         payload["kato_code"] = user.kato_code  # подставляем КАТО владельца, если не передан
     _check_placement(db, user, payload.get("farm_id"), payload.get("pen_id"))
+
     animal = models.Animal(**payload)
     db.add(animal)
     try:
+        db.flush()  # получаем animal.id до коммита, чтобы привязать вес
+        if initial_weight is not None:
+            db.add(models.WeightHistory(
+                animal_id=animal.id,
+                weight_kg=initial_weight,
+                method="manual",
+                note="Начальный вес при регистрации",
+            ))
         db.commit()
     except IntegrityError as e:
         db.rollback()
         _raise_animal_integrity_error(e)
     db.refresh(animal)
     return animal
+
 
 @router.patch("/{animal_id}", response_model=schemas.AnimalOut)
 def update_animal(animal_id: int, data: schemas.AnimalUpdate,

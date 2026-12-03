@@ -52,6 +52,7 @@ class AnimalBase(BaseModel):
     farm_id: int | None = Field(None, gt=0)
     pen_id: int | None = Field(None, gt=0)
     health_status: str | None = None
+    weight_kg: float | None = Field(None, gt=0, le=3000)
     status: str | None = None
     notes: str | None = Field(None, max_length=2000)
     color_suit: str | None = None
