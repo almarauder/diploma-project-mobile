@@ -256,26 +256,52 @@ class MessageOut(ORM):
     created_at: datetime
 
 # ───── задачи и уведомления ─────
+TaskKind = Literal["vaccination", "weighing", "inspection", "treatment", "other"]
+RemindBefore = Literal["none", "at_time", "15m", "1h", "1d"]
+RepeatRule = Literal["none", "daily", "weekly", "monthly", "yearly"]
+
+
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
-    kind: Literal["weighing", "inspection", "treatment", "other"] = "other"
+    kind: TaskKind = "other"
     due_at: datetime
-    animal_id: int | None = None
+    animal_id: int | None = Field(None, gt=0)
+    location: str | None = Field(None, max_length=150)
+    remind_before: RemindBefore = "none"
+    repeat_rule: RepeatRule = "none"
     note: str | None = Field(None, max_length=1000)
+
+    @field_validator("animal_id", mode="before")
+    @classmethod
+    def zero_to_none(cls, v):
+        return None if v == 0 else v
+
+    @field_validator("location", "note", mode="before")
+    @classmethod
+    def clean_empty(cls, v):
+        if isinstance(v, str) and v.strip() == "":
+            return None
+        return v.strip() if isinstance(v, str) else v
 
 
 class TaskUpdate(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=255)
-    kind: Literal["weighing", "inspection", "treatment", "other"] | None = None
+    kind: TaskKind | None = None
     due_at: datetime | None = None
+    location: str | None = Field(None, max_length=150)
+    remind_before: RemindBefore | None = None
+    repeat_rule: RepeatRule | None = None
     note: str | None = Field(None, max_length=1000)
 
 
 class TaskOut(BaseModel):
     id: str                       # "t-12" (задача) или "v-5" (вакцинация)
     source: str                   # task | vaccination
-    kind: str                     # weighing | inspection | treatment | other | vaccination
+    kind: str                     # vaccination | weighing | inspection | treatment | other
     title: str
+    location: str | None = None
+    remind_before: str | None = None
+    repeat_rule: str | None = None
     note: str | None = None
     due_at: datetime | None = None
     done_at: datetime | None = None
@@ -283,6 +309,7 @@ class TaskOut(BaseModel):
     animal_id: int | None = None
     animal_label: str | None = None
     can_complete: bool
+
 
 
 class NotificationOut(ORM):
