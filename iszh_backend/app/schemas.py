@@ -1,3 +1,4 @@
+import re
 from datetime import date, datetime
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -6,7 +7,7 @@ class ORM(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-# ───── справочники ─────
+# ───── справочники и хозяйства ─────
 class SpeciesOut(ORM):
     id: int
     name_ru: str
@@ -24,17 +25,72 @@ class KatoOut(ORM):
     parent_code: str | None = None
 
 
+class FarmCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=255)
+    farm_type: str = Field(default="Крестьянское хозяйство", max_length=100)
+    kato_code: str | None = None
+    address_note: str | None = Field(None, max_length=500)
+
+
+class FarmUpdate(BaseModel):
+    name: str | None = Field(None, min_length=2, max_length=255)
+    farm_type: str | None = Field(None, max_length=100)
+    kato_code: str | None = None
+    address_note: str | None = Field(None, max_length=500)
+
+
 class FarmOut(ORM):
     id: int
     name: str
+    farm_type: str | None = None
+    address_note: str | None = None
     owner_id: int | None = None
     kato_code: str | None = None
+    region_name: str | None = None
+    animals_count: int = 0
+
+
+class SpeciesBreakdownItem(BaseModel):
+    species_id: int | None = None
+    species_name: str
+    count: int
+    percent: float
+
+
+class FarmPassportOut(FarmOut):
+    pens_count: int = 0
+    documents_count: int = 0
+    species_breakdown: list[SpeciesBreakdownItem] = []
+
+
+class PenCreate(BaseModel):
+    farm_id: int = Field(..., gt=0)
+    name: str = Field(min_length=1, max_length=100)
+    pen_type: Literal["pen", "pasture", "barn"] = "pen"
+    capacity: int | None = Field(None, gt=0)
+
+
+class PenUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=100)
+    pen_type: Literal["pen", "pasture", "barn"] | None = None
+    capacity: int | None = Field(None, gt=0)
 
 
 class PenOut(ORM):
     id: int
     farm_id: int
+    farm_name: str | None = None
     name: str
+    pen_type: str | None = "pen"
+    capacity: int | None = None
+    animals_count: int = 0
+
+
+class PlaceSuggestionOut(BaseModel):
+    label: str       # например: "Загон №3 · КХ «Береке»"
+    pen_id: int
+    farm_id: int
+    pen_type: str | None = None
 
 
 # ───── animals ─────
@@ -60,15 +116,21 @@ class AnimalBase(BaseModel):
     identification_date: date | None = None
     kato_code: str | None = None
 
-    @field_validator(
-        "tag_number", "inj_number", "rfid_chip", "name", "photo_url",
-        "color_suit", "mother_inj", "kato_code", mode="before"
-    )
+    @field_validator("tag_number", "inj_number", mode="before")
     @classmethod
-    def empty_str_to_none(cls, v):
-        if isinstance(v, str) and v.strip() == "":
+    def normalize_kz_tag(cls, v):
+        if not isinstance(v, str):
+            return v
+        cleaned = re.sub(r"\s+", "", v).upper()
+        if not cleaned:
             return None
-        return v
+        # Если ввели 10 цифр без префикса KZ (например 0200000001), аккуратно дополняем
+        if re.fullmatch(r"\d{10}", cleaned):
+            cleaned = f"KZ{cleaned}"
+        # Строгая проверка стандарта ИСЖ: KZ + 2 цифры региона + 8 цифр номера (либо старый формат KZA...)
+        if not re.fullmatch(r"KZ[A-Z0-9]{10}", cleaned):
+            raise ValueError("Номер бирки должен соответствовать формату KZ 00 0000 0000 (KZ и 10 символов)")
+        return cleaned
 
     @field_validator("gender", "health_status", "status", mode="before")
     @classmethod
@@ -319,4 +381,97 @@ class NotificationOut(ORM):
     body: str | None = None
     animal_id: int | None = None
     is_read: bool
+    created_at: datetime
+
+
+# ───── аналитика веса ─────
+class WeightAnalyticsOut(BaseModel):
+    current_weight: float | None = None
+    previous_weight: float | None = None
+    delta_kg: float | None = None
+    delta_percent: float | None = None
+    records_count: int = 0
+    history: list[WeightOut] = []
+
+
+# ───── обновление AnimalCard (замени существующий класс AnimalCard) ─────
+class AnimalCard(AnimalOut):
+    species_name: str | None = None
+    breed_name: str | None = None
+    owner_name: str | None = None
+    owner_phone: str | None = None
+    farm_name: str | None = None
+    pen_name: str | None = None
+    last_weight_kg: float | None = None
+    weight_delta_kg: float | None = None
+    weight_delta_percent: float | None = None
+    last_round_checked_at: datetime | None = None
+    last_round_status: str | None = None
+    next_vaccination: VaccinationOut | None = None
+    next_vaccination_vet_name: str | None = None
+    weights: list[WeightOut] = []
+    movements: list[MovementOut] = []
+    vaccinations: list[VaccinationOut] = []
+    inspections: list[InspectionOut] = []
+    last_gps: TelemetryOut | None = None
+
+
+# ───── обход стада (Herd Rounds) ─────
+class RoundStartIn(BaseModel):
+    farm_id: int | None = Field(None, gt=0)
+
+
+class RoundScanIn(BaseModel):
+    animal_id: int | None = Field(None, gt=0)
+    tag_code: str | None = None
+    status: Literal["ok", "needs_inspection"] = "ok"
+    note: str | None = Field(None, max_length=500)
+
+
+class RoundAnimalItemOut(BaseModel):
+    animal_id: int
+    name: str | None = None
+    tag_number: str | None = None
+    inj_number: str | None = None
+    species_name: str | None = None
+    age_label: str | None = None
+    round_status: str  # ok | needs_inspection | pending
+    note: str | None = None
+    scanned_at: datetime | None = None
+
+
+class RoundSummaryOut(BaseModel):
+    id: int
+    farm_id: int | None = None
+    status: str
+    total_target: int
+    checked_count: int
+    ok_count: int
+    needs_inspection_count: int
+    remaining_count: int
+    progress_percent: int
+    started_at: datetime
+    finished_at: datetime | None = None
+    recent_items: list[RoundAnimalItemOut] = []
+    checklist: list[RoundAnimalItemOut] = []
+
+
+# ───── экспорт карточки и документы ─────
+class AnimalExportIn(BaseModel):
+    format: Literal["pdf", "xlsx"] = "pdf"
+    include_passport: bool = True
+    include_health: bool = True
+    include_metrics: bool = True
+    period: Literal["all", "1y", "6m", "4m"] = "all"
+    include_planned: bool = True
+
+
+class FarmDocumentOut(ORM):
+    id: int
+    farm_id: int | None = None
+    animal_id: int | None = None
+    doc_type: str
+    file_format: str
+    title: str
+    file_name: str
     created_at: datetime

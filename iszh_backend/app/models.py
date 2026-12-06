@@ -54,6 +54,8 @@ class Farm(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
+    farm_type: Mapped[str | None] = mapped_column(String(100), default="Крестьянское хозяйство", server_default="Крестьянское хозяйство")
+    address_note: Mapped[str | None] = mapped_column(Text)
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     kato_code: Mapped[str | None] = mapped_column(ForeignKey("kato.code"))
 
@@ -64,6 +66,8 @@ class Pen(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id"))
     name: Mapped[str] = mapped_column(String(100))
+    pen_type: Mapped[str | None] = mapped_column(String(30), default="pen", server_default="pen")  # pen | pasture | barn
+    capacity: Mapped[int | None] = mapped_column(Integer)
 
 
 # ───────── routers/animals.py ─────────
@@ -288,3 +292,42 @@ class SyncState(Base):
     last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
     last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+class HerdRound(Base):
+    __tablename__ = "herd_rounds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farms.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
+    total_target: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    items = relationship("HerdRoundItem", cascade="all, delete-orphan")
+
+
+class HerdRoundItem(Base):
+    __tablename__ = "herd_round_items"
+    __table_args__ = (UniqueConstraint("round_id", "animal_id", name="uq_round_animal"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    round_id: Mapped[int] = mapped_column(ForeignKey("herd_rounds.id", ondelete="CASCADE"), index=True)
+    animal_id: Mapped[int] = mapped_column(ForeignKey("animals.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(20), default="ok", server_default="ok")
+    note: Mapped[str | None] = mapped_column(Text)
+    scanned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FarmDocument(Base):
+    __tablename__ = "farm_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farms.id", ondelete="SET NULL"))
+    animal_id: Mapped[int | None] = mapped_column(ForeignKey("animals.id", ondelete="SET NULL"))
+    doc_type: Mapped[str] = mapped_column(String(30))
+    file_format: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(255))
+    file_name: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
