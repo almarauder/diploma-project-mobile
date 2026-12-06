@@ -124,6 +124,24 @@ def refresh_notifications(db: Session, user: models.User) -> None:
                 "dedupe_key": f"overdue-vac-{v.id}",
             })
 
+    # 3. Мягкое напоминание о контрольном взвешивании (не чаще 1 раза в месяц на хозяйство)
+    month_bucket = now.strftime("%Y-%m")
+    last_weight_dt = db.scalar(
+        select(func.max(models.WeightHistory.measured_at))
+        .where(models.WeightHistory.animal_id.in_(accessible_animal_ids(user)))
+    )
+    if last_weight_dt:
+        lw_aware = last_weight_dt.replace(tzinfo=timezone.utc) if last_weight_dt.tzinfo is None else last_weight_dt
+        if (now - lw_aware) > timedelta(days=30):
+            rows.append({
+                "user_id": user.id,
+                "kind": "weighing_reminder",
+                "title": "Пора обновить вес поголовья",
+                "body": "Прошло больше 30 дней с последнего взвешивания",
+                "animal_id": None,
+                "dedupe_key": f"weighing-monthly-{user.id}-{month_bucket}",
+            })
+
     if rows:
         db.execute(
             pg_insert(models.Notification.__table__)

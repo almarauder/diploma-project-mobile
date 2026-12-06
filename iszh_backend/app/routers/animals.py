@@ -3,7 +3,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.routers.notifications import push_notification
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app import models, schemas
 from app.database import get_db
@@ -11,6 +11,15 @@ from app.security import animals_filter, current_user, get_animal_for, is_staff
 
 router = APIRouter(prefix="/animals", tags=["animals"])
 
+def _calc_weight_stats(weights: list[models.WeightHistory]):
+    if not weights:
+        return None, None, None, None
+    ordered = sorted(weights, key=lambda w: w.measured_at)
+    cur = ordered[-1].weight_kg
+    prev = ordered[-2].weight_kg if len(ordered) >= 2 else None
+    delta_kg = round(cur - prev, 2) if prev is not None else None
+    delta_pct = round(((cur - prev) / prev) * 100, 1) if prev and prev > 0 else None
+    return cur, prev, delta_kg, delta_pct
 
 def _check_placement(db: Session, user: models.User, farm_id, pen_id):
     """Обычный владелец размещает животных только в своих хозяйствах и загонах."""
@@ -93,8 +102,35 @@ def animal_card(animal_id: int, user: models.User = Depends(current_user),
         card.pen_name = pen.name if pen else None
 
     card.weights.sort(key=lambda w: w.measured_at)
-    card.last_weight_kg = card.weights[-1].weight_kg if card.weights else None
+    cur, _, d_kg, d_pct = _calc_weight_stats(a.weights)
+    card.last_weight_kg = cur
+    card.weight_delta_kg = d_kg
+    card.weight_delta_percent = d_pct
     card.movements.sort(key=lambda m: m.movement_date, reverse=True)
+
+    # Последний обход стада для блока «Здоровье»
+    last_round_item = db.scalar(
+        select(models.HerdRoundItem)
+        .where(models.HerdRoundItem.animal_id == animal_id)
+        .order_by(models.HerdRoundItem.scanned_at.desc())
+        .limit(1)
+    )
+    if last_round_item:
+        card.last_round_checked_at = last_round_item.scanned_at
+        card.last_round_status = last_round_item.status
+
+    # Ближайшая запланированная вакцинация и ФИО ветеринара
+    next_vac = db.scalar(
+        select(models.Vaccination)
+        .where(models.Vaccination.animal_id == animal_id, models.Vaccination.status == "planned")
+        .order_by(models.Vaccination.planned_at.asc().nulls_last())
+        .limit(1)
+    )
+    if next_vac:
+        card.next_vaccination = schemas.VaccinationOut.model_validate(next_vac)
+        if next_vac.vet_id:
+            vet = db.get(models.User, next_vac.vet_id)
+            card.next_vaccination_vet_name = vet.full_name if vet else None
 
     gps = db.scalar(select(models.Telemetry).where(models.Telemetry.animal_id == animal_id)
                     .order_by(models.Telemetry.recorded_at.desc()).limit(1))
@@ -130,25 +166,50 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
     payload = data.model_dump(exclude_none=True)
     initial_weight = payload.pop("weight_kg", None)
 
-    # Если inj_number не передан — берём его из tag_number
-    if not payload.get("inj_number") and payload.get("tag_number"):
+    # 1. Синхронизация tag_number <-> inj_number
+    if payload.get("tag_number") and not payload.get("inj_number"):
         payload["inj_number"] = payload["tag_number"]
+    elif payload.get("inj_number") and not payload.get("tag_number"):
+        payload["tag_number"] = payload["inj_number"]
 
+    # 2. Автоподстановка владельца
     if not is_staff(user):
         payload["owner_id"] = user.id
     else:
         payload.setdefault("owner_id", user.id)
-    if not payload.get("kato_code") and user.kato_code:
-        payload["kato_code"] = user.kato_code
+
+    # 3. Автоподстановка хозяйства (если указан pen_id -> берём его farm_id; иначе если хозяйство у владельца одно -> подставляем его)
+    if payload.get("pen_id") and not payload.get("farm_id"):
+        pen = db.get(models.Pen, payload["pen_id"])
+        if pen:
+            payload["farm_id"] = pen.farm_id
+    elif not payload.get("farm_id") and payload.get("owner_id"):
+        user_farms = db.scalars(select(models.Farm).where(models.Farm.owner_id == payload["owner_id"])).all()
+        if len(user_farms) == 1:
+            payload["farm_id"] = user_farms[0].id
+
     _check_placement(db, user, payload.get("farm_id"), payload.get("pen_id"))
+
+    # 4. Автоподстановка КАТО: сначала из хозяйства, если нет — из профиля пользователя
+    if not payload.get("kato_code"):
+        if payload.get("farm_id"):
+            farm = db.get(models.Farm, payload["farm_id"])
+            if farm and farm.kato_code:
+                payload["kato_code"] = farm.kato_code
+        if not payload.get("kato_code") and user.kato_code:
+            payload["kato_code"] = user.kato_code
+
+    # 5. Автоподстановка даты идентификации для ИСЖ
+    payload.setdefault("identification_date", date.today())
 
     animal = models.Animal(**payload)
     db.add(animal)
     try:
         db.flush()
-        # Если ни inj_number, ни tag_number не передали — генерируем номер, чтобы ИСЖ не пропустил запись
         if not animal.inj_number:
-            animal.inj_number = f"KZA{animal.id:010d}"
+            auto_code = f"KZA{animal.id:09d}"
+            animal.inj_number = auto_code
+            animal.tag_number = animal.tag_number or auto_code
 
         if initial_weight is not None:
             db.add(models.WeightHistory(
@@ -158,7 +219,6 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
                 note="Начальный вес при регистрации",
             ))
 
-        # Формируем красивое описание как на макете: "Бирка №0458 · КРС · загон №3"
         tag = animal.inj_number or animal.tag_number or f"ID {animal.id}"
         parts = [f"Бирка №{tag}"]
         if animal.species_id:
@@ -170,7 +230,6 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
             if pen:
                 parts.append(pen.name)
 
-        # 1) Уведомление о добавлении животного
         push_notification(
             db,
             user_id=animal.owner_id,
@@ -181,7 +240,6 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
             dedupe_key=f"animal-added-{animal.id}",
         )
 
-        # 2) Если указана мать (mother_inj) — фиксируем отёл
         if animal.mother_inj:
             push_notification(
                 db,
@@ -193,7 +251,6 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
                 dedupe_key=f"calving-{animal.id}",
             )
 
-        # 3) Если животное добавлено со статусом Болен (SICK) — нужен осмотр
         if animal.health_status == "SICK":
             push_notification(
                 db,
@@ -212,22 +269,50 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
     db.refresh(animal)
     return animal
 
-
 @router.patch("/{animal_id}", response_model=schemas.AnimalOut)
 def update_animal(animal_id: int, data: schemas.AnimalUpdate,
                   user: models.User = Depends(current_user), db: Session = Depends(get_db)):
     animal = get_animal_for(db, user, animal_id)
     updates = data.model_dump(exclude_unset=True)
+    new_weight = updates.pop("weight_kg", None)
+
     if not is_staff(user):
         updates.pop("owner_id", None)          # смена владельца только через перемещение
-    if animal.iszh_id:
-        updates.pop("inj_number", None)        # номер ИНЖ уже зарегистрирован в ИСЖ
-    elif not animal.inj_number and not updates.get("inj_number") and updates.get("tag_number"):
-        updates["inj_number"] = updates["tag_number"]  # подтягиваем ИНЖ из номера бирки при обновлении
+
+    # Если передали загон без хозяйства — автоматически подставляем хозяйство этого загона
+    if updates.get("pen_id") and "farm_id" not in updates:
+        pen = db.get(models.Pen, updates["pen_id"])
+        if pen:
+            updates["farm_id"] = pen.farm_id
 
     _check_placement(db, user, updates.get("farm_id"), updates.get("pen_id"))
+
+    # Защита и синхронизация бирки / ИНЖ
+    if animal.iszh_id:
+        updates.pop("inj_number", None)        # номер ИНЖ уже зарегистрирован в ИСЖ, менять нельзя
+    else:
+        if "tag_number" in updates and updates["tag_number"] and "inj_number" not in updates:
+            updates["inj_number"] = updates["tag_number"]
+        elif "inj_number" in updates and updates["inj_number"] and "tag_number" not in updates:
+            updates["tag_number"] = updates["inj_number"]
+
+    # Если животное перевели в другое хозяйство и явно не указали новый КАТО — берём КАТО хозяйства
+    if updates.get("farm_id") and "kato_code" not in updates:
+        farm = db.get(models.Farm, updates["farm_id"])
+        if farm and farm.kato_code:
+            updates["kato_code"] = farm.kato_code
+
     for key, value in updates.items():
         setattr(animal, key, value)
+
+    # Если при редактировании передали вес — записываем в историю взвешиваний
+    if new_weight is not None:
+        db.add(models.WeightHistory(
+            animal_id=animal.id,
+            weight_kg=new_weight,
+            method="manual",
+            note="Обновлено при редактировании карточки",
+        ))
 
     if updates.get("health_status") == "SICK":
         tag = animal.inj_number or animal.tag_number or f"ID {animal.id}"
@@ -267,6 +352,34 @@ def list_weights(animal_id: int, user: models.User = Depends(current_user), db: 
     W = models.WeightHistory
     return db.scalars(select(W).where(W.animal_id == animal_id).order_by(W.measured_at)).all()
 
+@router.get("/{animal_id}/weights/analytics", response_model=schemas.WeightAnalyticsOut)
+def weights_analytics(
+    animal_id: int,
+    period: str = Query("all", pattern="^(all|4m|6m|1y)$"),
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    get_animal_for(db, user, animal_id)
+    W = models.WeightHistory
+    q = select(W).where(W.animal_id == animal_id)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    if period == "4m":
+        q = q.where(W.measured_at >= now - timedelta(days=120))
+    elif period == "6m":
+        q = q.where(W.measured_at >= now - timedelta(days=180))
+    elif period == "1y":
+        q = q.where(W.measured_at >= now - timedelta(days=365))
+
+    rows = db.scalars(q.order_by(W.measured_at.asc())).all()
+    cur, prev, d_kg, d_pct = _calc_weight_stats(rows)
+    return schemas.WeightAnalyticsOut(
+        current_weight=cur,
+        previous_weight=prev,
+        delta_kg=d_kg,
+        delta_percent=d_pct,
+        records_count=len(rows),
+        history=[schemas.WeightOut.model_validate(r) for r in rows],
+    )
 
 @router.post("/{animal_id}/weights", response_model=schemas.WeightOut, status_code=201)
 def add_weight(animal_id: int, data: schemas.WeightCreate,
