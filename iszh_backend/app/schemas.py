@@ -269,6 +269,16 @@ class RegisterIn(BaseModel):
     full_name: str = Field(min_length=2, max_length=255)
     iin_bin: str = Field(pattern=r"^\d{12}$")
     consent: bool
+    role: Literal["owner", "vet"] = "owner"
+    farm_name: str | None = Field(None, min_length=2, max_length=255)
+    kato_code: str | None = None
+
+class MeUpdate(BaseModel):
+    full_name: str | None = Field(None, min_length=2, max_length=255)
+    email: str | None = Field(None, max_length=255)
+    birth_date: date | None = None
+    kato_code: str | None = None
+    avatar_url: str | None = None
 
 class RefreshIn(BaseModel):
     refresh_token: str
@@ -308,8 +318,12 @@ class ChatOut(BaseModel):
 class ConversationOut(ORM):
     id: int
     title: str | None = None
+    is_archived: bool = False
     updated_at: datetime
 
+class ConversationUpdate(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=120)
+    is_archived: bool | None = None
 
 class MessageOut(ORM):
     id: int
