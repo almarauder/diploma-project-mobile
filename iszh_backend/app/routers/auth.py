@@ -187,6 +187,9 @@ def register(data: schemas.RegisterIn, request: Request, db: Session = Depends(g
     if db.scalar(select(models.User.id).where(models.User.iin_bin == data.iin_bin)):
         raise HTTPException(409, "Этот ИИН уже зарегистрирован с другим номером. Обратитесь к администратору")
 
+    if data.kato_code and not db.get(models.Kato, data.kato_code):
+        raise HTTPException(400, "Выбран несуществующий регион КАТО")
+
     # Сверка с ИСЖ: если владелец там есть, номер должен совпасть. Иначе можно «занять» чужой ИИН.
     try:
         owner = get_client().find_owner(data.iin_bin)
@@ -200,11 +203,26 @@ def register(data: schemas.RegisterIn, request: Request, db: Session = Depends(g
                                      "Обратитесь к администратору для проверки")
         verified = True
 
-    user = models.User(iin_bin=data.iin_bin, full_name=data.full_name.strip(), phone=phone,
-                       role="owner", iin_verified=verified,
-                       consent_at=datetime.now(timezone.utc), consent_version=settings.CONSENT_VERSION)
+    user = models.User(
+        iin_bin=data.iin_bin,
+        full_name=data.full_name.strip(),
+        phone=phone,
+        role=data.role,
+        kato_code=data.kato_code,
+        iin_verified=verified,
+        consent_at=datetime.now(timezone.utc),
+        consent_version=settings.CONSENT_VERSION,
+    )
     db.add(user)
     try:
+        db.flush()
+        if data.farm_name and data.farm_name.strip():
+            db.add(models.Farm(
+                name=data.farm_name.strip(),
+                farm_type="Крестьянское хозяйство",
+                owner_id=user.id,
+                kato_code=data.kato_code,
+            ))
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -212,7 +230,6 @@ def register(data: schemas.RegisterIn, request: Request, db: Session = Depends(g
     db.refresh(user)
     _notify_login(db, user.id, request)
     return issue_tokens(db, user)
-
 
 @router.post("/refresh", response_model=schemas.TokensOut)
 def refresh(data: schemas.RefreshIn, db: Session = Depends(get_db)):

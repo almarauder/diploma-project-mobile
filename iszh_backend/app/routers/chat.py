@@ -1,14 +1,14 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.agent import apply_action, run_agent
 from app.config import settings
 from app.database import get_db
-from app.security import current_user
+from app.security import animals_filter, current_user
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -22,6 +22,27 @@ def _conversation(db: Session, user: models.User, conv_id: int) -> models.ChatCo
     if conv is None:
         raise HTTPException(404, "Диалог не найден")
     return conv
+
+
+@router.get("/suggestions")
+def chat_suggestions(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    """Персональные карточки-подсказки для стартового экрана ИИ-агента."""
+    animal = db.scalar(
+        select(models.Animal)
+        .where(animals_filter(user), models.Animal.status == "ACTIVE", models.Animal.name.is_not(None))
+        .order_by(models.Animal.id.asc())
+        .limit(1)
+    )
+    first_card = (
+        {"title": f"{animal.name} стал меньше есть", "subtitle": "Что проверить в первую очередь?"}
+        if animal else
+        {"title": "Снижение аппетита у животного", "subtitle": "Что проверить до приезда врача?"}
+    )
+    return [
+        first_card,
+        {"title": "Кормление КРС осенью", "subtitle": "Как плавно перейти на зимний рацион?"},
+        {"title": "Чек-лист обхода стада", "subtitle": "На что обратить внимание утром?"},
+    ]
 
 
 @router.post("/messages", response_model=schemas.ChatOut)
@@ -68,10 +89,35 @@ def send_message(data: schemas.ChatIn, user: models.User = Depends(current_user)
 
 
 @router.get("/conversations", response_model=list[schemas.ConversationOut])
-def conversations(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
-    C = models.ChatConversation
-    return db.scalars(select(C).where(C.user_id == user.id)
-                      .order_by(C.updated_at.desc()).limit(50)).all()
+def conversations(
+    search: str | None = None,
+    archived: bool = False,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    C, M = models.ChatConversation, models.ChatMessage
+    q = select(C).where(C.user_id == user.id, C.is_archived.is_(archived))
+    if search and search.strip():
+        s = f"%{search.strip()}%"
+        msg_match = select(M.conversation_id).where(M.content.ilike(s))
+        q = q.where(or_(C.title.ilike(s), C.id.in_(msg_match)))
+    return db.scalars(q.order_by(C.updated_at.desc()).limit(50)).all()
+
+
+@router.patch("/conversations/{conv_id}", response_model=schemas.ConversationOut)
+def update_conversation(
+    conv_id: int,
+    data: schemas.ConversationUpdate,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    conv = _conversation(db, user, conv_id)
+    updates = data.model_dump(exclude_unset=True)
+    for k, v in updates.items():
+        setattr(conv, k, v.strip() if isinstance(v, str) else v)
+    db.commit()
+    db.refresh(conv)
+    return conv
 
 
 @router.get("/conversations/{conv_id}/messages", response_model=list[schemas.MessageOut])

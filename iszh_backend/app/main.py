@@ -5,6 +5,8 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 from app import models, outbox  # noqa: F401  (outbox включает слежение за изменениями)
 from app.config import settings
 from app.database import Base, engine
@@ -94,6 +96,8 @@ async def security_headers(request, call_next):
     response.headers["Cache-Control"] = "no-store"
     return response
 
+Path("storage/uploads").mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="storage/uploads"), name="uploads")
 
 app.include_router(auth.router)
 app.include_router(me.router)

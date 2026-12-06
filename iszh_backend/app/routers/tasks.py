@@ -1,5 +1,5 @@
 import calendar
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -146,6 +146,8 @@ def _one(db: Session, t: models.Task) -> schemas.TaskOut:
 @router.get("", response_model=list[schemas.TaskOut])
 def list_tasks(
     status: str = Query("all", pattern="^(all|upcoming|overdue|done)$"),
+    kind: str | None = None,
+    on_date: date | None = Query(None, alias="date"),
     limit: int = Query(50, le=200),
     offset: int = 0,
     user: models.User = Depends(current_user),
@@ -154,6 +156,13 @@ def list_tasks(
     items = task_items(db, user)
     if status != "all":
         items = [i for i in items if i.status == status]
+    if kind:
+        items = [i for i in items if i.kind == kind]
+    if on_date:
+        items = [
+            i for i in items
+            if i.due_at and i.due_at.astimezone(TZ).date() == on_date
+        ]
     sort_items(items)
     return items[offset : offset + limit]
 

@@ -38,34 +38,103 @@ def _check_placement(db: Session, user: models.User, farm_id, pen_id):
 
 @router.get("", response_model=list[schemas.AnimalOut])
 def list_animals(
-    owner_id: int | None = None,         # фильтр только для ветеринара и администратора
+    search: str | None = None,
+    species_id: int | None = None,
+    gender: str | None = None,
+    age_group: str | None = Query(None, pattern="^(lt1|1to3|gt3)$"),
+    health_status: str | None = None,
+    has_planned_vaccination: bool | None = None,
     farm_id: int | None = None,
     pen_id: int | None = None,
-    species_id: int | None = None,
-    status: str | None = None,
-    search: str | None = None,
-    skip: int = 0,
-    limit: int = Query(100, le=500),
+    status: str = "ACTIVE",
+    limit: int = Query(50, le=200),
+    offset: int = 0,
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    A = models.Animal
+    A, V = models.Animal, models.Vaccination
     q = select(A).where(animals_filter(user))
-    if owner_id and is_staff(user):
-        q = q.where(A.owner_id == owner_id)
+    if status != "ALL":
+        q = q.where(A.status == status)
+    if species_id:
+        q = q.where(A.species_id == species_id)
+    if gender:
+        q = q.where(A.gender == gender.upper())
+    if health_status:
+        q = q.where(A.health_status == health_status.upper())
     if farm_id:
         q = q.where(A.farm_id == farm_id)
     if pen_id:
         q = q.where(A.pen_id == pen_id)
-    if species_id:
-        q = q.where(A.species_id == species_id)
-    if status:
-        q = q.where(A.status == status)
-    if search:
-        like = f"%{search}%"
-        q = q.where(or_(A.name.ilike(like), A.tag_number.ilike(like), A.inj_number.ilike(like)))
-    return db.scalars(q.order_by(A.id).offset(skip).limit(limit)).all()
 
+    # Фильтр по возрасту: До 1 года | 1-3 года | Старше 3 лет
+    today = date.today()
+    if age_group == "lt1":
+        q = q.where(A.birth_date >= today - timedelta(days=365))
+    elif age_group == "1to3":
+        q = q.where(A.birth_date < today - timedelta(days=365), A.birth_date >= today - timedelta(days=365 * 3))
+    elif age_group == "gt3":
+        q = q.where(A.birth_date < today - timedelta(days=365 * 3))
+
+    # Фильтр по наличию/отсутствию запланированной вакцинации
+    if has_planned_vaccination is not None:
+        planned_subq = select(V.animal_id).where(func.lower(V.status) == "planned")
+        q = q.where(A.id.in_(planned_subq) if has_planned_vaccination else ~A.id.in_(planned_subq))
+
+    if search:
+        s = f"%{search.strip()}%"
+        q = q.where(
+            or_(A.tag_number.ilike(s), A.inj_number.ilike(s), A.rfid_chip.ilike(s), A.name.ilike(s))
+        )
+    return db.scalars(q.order_by(A.id.desc()).offset(offset).limit(limit)).all()
+
+@router.get("/counts")
+def animal_counts(
+    farm_id: int | None = None,
+    user: models.User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Счётчики по видам и здоровью для чипсов на экране «Животные» и «Фильтры»."""
+    A, S = models.Animal, models.Species
+    base_q = select(A).where(animals_filter(user), A.status == "ACTIVE")
+    if farm_id:
+        base_q = base_q.where(A.farm_id == farm_id)
+    animals = db.scalars(base_q).all()
+
+    species_names = dict(db.execute(select(S.id, S.name_ru)).all())
+    by_species: dict[int, int] = {}
+    healthy = sick = needs_insp = 0
+    for a in animals:
+        if a.species_id:
+            by_species[a.species_id] = by_species.get(a.species_id, 0) + 1
+        st = (a.health_status or "HEALTHY").upper()
+        if st == "HEALTHY":
+            healthy += 1
+        elif st == "SICK":
+            sick += 1
+        elif st == "NEEDS_INSPECTION":
+            needs_insp += 1
+
+    # Сколько животных ждут плановой вакцинации
+    planned_vac_animals = db.scalar(
+        select(func.count(func.distinct(models.Vaccination.animal_id)))
+        .where(
+            models.Vaccination.animal_id.in_([a.id for a in animals]),
+            func.lower(models.Vaccination.status) == "planned",
+        )
+    ) or 0
+
+    return {
+        "total": len(animals),
+        "healthy": healthy,
+        "sick": sick,
+        "needs_inspection": needs_insp,
+        "needs_vaccination": planned_vac_animals,
+        "by_species": [
+            {"species_id": sid, "species_name": species_names.get(sid, "Прочие"), "count": cnt}
+            for sid, cnt in sorted(by_species.items(), key=lambda x: x[1], reverse=True)
+        ],
+    }
 
 # Скан бирки (вкладка «Штрихкод»): RFID, ИНЖ или номер бирки
 @router.get("/by-tag/{code}", response_model=schemas.AnimalOut)
