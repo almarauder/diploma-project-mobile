@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.routers.notifications import push_notification
@@ -116,13 +116,16 @@ def animal_counts(
             needs_insp += 1
 
     # Сколько животных ждут плановой вакцинации
-    planned_vac_animals = db.scalar(
-        select(func.count(func.distinct(models.Vaccination.animal_id)))
-        .where(
-            models.Vaccination.animal_id.in_([a.id for a in animals]),
-            func.lower(models.Vaccination.status) == "planned",
-        )
-    ) or 0
+    animal_ids = [a.id for a in animals]
+    planned_vac_animals = (
+            db.scalar(
+                select(func.count(func.distinct(models.Vaccination.animal_id))).where(
+                    models.Vaccination.animal_id.in_(animal_ids),
+                    func.lower(models.Vaccination.status) == "planned",
+                )
+            )
+            or 0
+    ) if animal_ids else 0
 
     return {
         "total": len(animals),
