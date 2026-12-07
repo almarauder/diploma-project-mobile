@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../../features/animals/domain/animal_filters.dart';
+import '../../features/animals/presentation/animal_details_screen.dart';
 import '../../features/animals/presentation/animal_filters_screen.dart';
 import '../../features/animals/presentation/animal_form_screen.dart';
 import '../../features/animals/presentation/animals_screen.dart';
@@ -8,6 +9,7 @@ import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
 import '../../features/auth/presentation/verify_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
+import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/tasks/presentation/task_form_screen.dart';
 import '../../features/tasks/presentation/tasks_screen.dart';
@@ -70,12 +72,15 @@ final appRouter = GoRouter(
                   path: 'tasks',
                   builder: (_, __) => const TasksScreen(),
                   routes: [
-                    // Новая задача — внутри вкладки «Главная», нижняя навигация остаётся
                     GoRoute(
                       path: 'new',
                       builder: (_, __) => const TaskFormScreen(),
                     ),
                   ],
+                ),
+                GoRoute(
+                  path: 'notifications',
+                  builder: (_, __) => const NotificationsScreen(),
                 ),
               ],
             ),
@@ -87,9 +92,17 @@ final appRouter = GoRouter(
               path: '/animals',
               builder: (_, __) => const AnimalsScreen(),
               routes: [
+                // ВАЖНО: 'new' должен стоять выше ':id', иначе «new» примется за номер животного
                 GoRoute(
                   path: 'new',
                   builder: (_, __) => const AnimalFormScreen(),
+                ),
+                GoRoute(
+                  path: ':id',
+                  builder: (_, state) => AnimalDetailsScreen(
+                    animalId:
+                        int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+                  ),
                 ),
               ],
             ),

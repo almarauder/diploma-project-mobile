@@ -9,12 +9,14 @@ class PrimaryButton extends StatelessWidget {
     required this.onPressed,
     this.loading = false,
     this.showArrow = true,
+    this.icon,
   });
 
   final String title;
   final VoidCallback? onPressed; // null = кнопка неактивна
   final bool loading;
   final bool showArrow;
+  final IconData? icon; // если задана — показывается вместо стрелки
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +60,10 @@ class PrimaryButton extends StatelessWidget {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (showArrow) ...[
+                          if (icon != null) ...[
+                            Icon(icon, size: 20, color: Colors.white),
+                            const SizedBox(width: 10),
+                          ] else if (showArrow) ...[
                             const Icon(
                               Icons.arrow_forward,
                               size: 18,

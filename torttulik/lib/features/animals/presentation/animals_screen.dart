@@ -113,6 +113,11 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
     if (added == true) _refresh();
   }
 
+  Future<void> _openAnimal(Animal a) async {
+    await context.push('/animals/${a.id}');
+    if (mounted) _refresh();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -364,7 +369,10 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               itemCount: items.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (_, i) => AnimalCard(animal: items[i], onTap: () {}),
+              itemBuilder: (_, i) => AnimalCard(
+                animal: items[i],
+                onTap: () => _openAnimal(items[i]),
+              ),
             ),
     );
   }

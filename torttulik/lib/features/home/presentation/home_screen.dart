@@ -127,6 +127,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     _BellButton(
                       hasUnread: (_data?.unreadNotifications ?? 0) > 0,
+                      onTap: () async {
+                        await context.push('/home/notifications');
+                        _refresh(); // красная точка обновится после чтения
+                      },
                     ),
                   ],
                 ),
@@ -252,7 +256,10 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           GestureDetector(
-            onTap: () => context.go('/home/tasks'),
+            onTap: () async {
+              await context.push('/home/tasks');
+              _refresh();
+            },
             child: const Text(
               'Все задачи →',
               style: TextStyle(
@@ -295,42 +302,46 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _BellButton extends StatelessWidget {
-  const _BellButton({required this.hasUnread});
+  const _BellButton({required this.hasUnread, required this.onTap});
 
   final bool hasUnread;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 46,
-      height: 46,
-      decoration: BoxDecoration(
-        color: AppColors.neutral0,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.green200),
-      ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          const Icon(
-            Icons.notifications_none_outlined,
-            size: 24,
-            color: AppColors.green700,
-          ),
-          if (hasUnread)
-            Positioned(
-              top: 11,
-              right: 12,
-              child: Container(
-                width: 8,
-                height: 8,
-                decoration: const BoxDecoration(
-                  color: AppColors.errorText,
-                  shape: BoxShape.circle,
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 46,
+        height: 46,
+        decoration: BoxDecoration(
+          color: AppColors.neutral0,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.green200),
+        ),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            const Icon(
+              Icons.notifications_none_outlined,
+              size: 24,
+              color: AppColors.green700,
+            ),
+            if (hasUnread)
+              Positioned(
+                top: 11,
+                right: 12,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: AppColors.errorText,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
