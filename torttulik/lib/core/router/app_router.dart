@@ -11,6 +11,7 @@ import '../../features/auth/presentation/verify_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/scanner/presentation/scan_screen.dart';
 import '../../features/tasks/presentation/task_form_screen.dart';
 import '../../features/tasks/presentation/tasks_screen.dart';
 import '../auth/auth_store.dart';
@@ -112,7 +113,17 @@ final appRouter = GoRouter(
           routes: [
             GoRoute(
               path: '/scan',
-              builder: (_, __) => const PlaceholderScreen(title: 'Штрихкод'),
+              builder: (_, __) => const ScanScreen(),
+              routes: [
+                // карточка найденного животного открывается внутри вкладки «Штрихкод»
+                GoRoute(
+                  path: 'animal/:id',
+                  builder: (_, state) => AnimalDetailsScreen(
+                    animalId:
+                        int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
