@@ -98,6 +98,17 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
+  Future<void> _openCreate() async {
+    final due = await context.push<DateTime>('/home/tasks/new');
+    if (due == null || !mounted) return;
+    setState(() {
+      _day = dateOnly(due);
+      _month = DateTime(due.year, due.month);
+      _status = null;
+    });
+    _refresh();
+  }
+
   Future<void> _pickDate() async {
     final now = DateTime.now();
     final picked = await showDatePicker(
@@ -204,9 +215,7 @@ class _TasksScreenState extends State<TasksScreen> {
               right: 20,
               bottom: 16,
               child: GestureDetector(
-                onTap: () => _snack(
-                  'Создание задач появится позже.',
-                ), // TODO: POST /tasks
+                onTap: _openCreate,
                 child: Container(
                   width: 56,
                   height: 56,

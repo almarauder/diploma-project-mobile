@@ -9,6 +9,7 @@ import '../../features/auth/presentation/register_screen.dart';
 import '../../features/auth/presentation/verify_screen.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/tasks/presentation/task_form_screen.dart';
 import '../../features/tasks/presentation/tasks_screen.dart';
 import '../auth/auth_store.dart';
 import '../navigation/main_shell.dart';
@@ -65,8 +66,17 @@ final appRouter = GoRouter(
               path: '/home',
               builder: (_, __) => const HomeScreen(),
               routes: [
-                // Открывается внутри вкладки «Главная» — нижняя навигация остаётся
-                GoRoute(path: 'tasks', builder: (_, __) => const TasksScreen()),
+                GoRoute(
+                  path: 'tasks',
+                  builder: (_, __) => const TasksScreen(),
+                  routes: [
+                    // Новая задача — внутри вкладки «Главная», нижняя навигация остаётся
+                    GoRoute(
+                      path: 'new',
+                      builder: (_, __) => const TaskFormScreen(),
+                    ),
+                  ],
+                ),
               ],
             ),
           ],
