@@ -43,6 +43,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(30))
     role: Mapped[str | None] = mapped_column(String(30))
+    vet_type: Mapped[str | None] = mapped_column(String(20))  # private | state
     kato_code: Mapped[str | None] = mapped_column(ForeignKey("kato.code"))
     iszh_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), unique=True)
     iin_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -333,4 +334,40 @@ class FarmDocument(Base):
     file_format: Mapped[str] = mapped_column(String(10))
     title: Mapped[str] = mapped_column(String(255))
     file_name: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class FarmMember(Base):
+    __tablename__ = "farm_members"
+    __table_args__ = (UniqueConstraint("farm_id", "user_id", name="uq_farm_member"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    farm_id: Mapped[int] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    member_role: Mapped[str] = mapped_column(String(20), default="worker", server_default="worker")
+    pen_id: Mapped[int | None] = mapped_column(ForeignKey("pens.id", ondelete="SET NULL"))
+    status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VetRequest(Base):
+    __tablename__ = "vet_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    vet_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    farm_id: Mapped[int | None] = mapped_column(ForeignKey("farms.id", ondelete="CASCADE"))
+    animal_id: Mapped[int | None] = mapped_column(ForeignKey("animals.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VetKatoAssignment(Base):
+    __tablename__ = "vet_kato_assignments"
+    __table_args__ = (UniqueConstraint("vet_id", "kato_code", name="uq_vet_kato"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vet_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kato_code: Mapped[str] = mapped_column(ForeignKey("kato.code", ondelete="CASCADE"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

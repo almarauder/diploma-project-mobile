@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.database import get_db
-from app.security import current_user, is_staff
+from app.security import accessible_farm_ids, current_user, is_staff
 
 router = APIRouter(prefix="/reference", tags=["reference"])
 
@@ -26,11 +26,25 @@ def _resolve_kato_full_name(db: Session, kato_code: str | None) -> str | None:
 
 
 def _get_farm_for_user(db: Session, user: models.User, farm_id: int) -> models.Farm:
+    """Проверка доступа на просмотр хозяйства (владелец, работник фермы, допущенный ветврач, qa_admin)."""
+    farm = db.scalar(
+        select(models.Farm).where(
+            models.Farm.id == farm_id,
+            models.Farm.id.in_(accessible_farm_ids(user)),
+        )
+    )
+    if not farm:
+        raise HTTPException(404, "Хозяйство не найдено или нет доступа")
+    return farm
+
+
+def _get_owned_farm(db: Session, user: models.User, farm_id: int) -> models.Farm:
+    """Проверка прав на изменение хозяйства и управление загонами (только владелец или qa_admin)."""
     farm = db.get(models.Farm, farm_id)
     if not farm:
         raise HTTPException(404, "Хозяйство не найдено")
     if not is_staff(user) and farm.owner_id != user.id:
-        raise HTTPException(403, "Нет доступа к этому хозяйству")
+        raise HTTPException(403, "Изменять данные хозяйства и загоны может только владелец")
     return farm
 
 
@@ -62,12 +76,9 @@ def farms(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    q = select(models.Farm)
-    if is_staff(user):
-        if owner_id:
-            q = q.where(models.Farm.owner_id == owner_id)
-    else:
-        q = q.where(models.Farm.owner_id == user.id)
+    q = select(models.Farm).where(models.Farm.id.in_(accessible_farm_ids(user)))
+    if owner_id:
+        q = q.where(models.Farm.owner_id == owner_id)
 
     rows = db.scalars(q.order_by(models.Farm.id)).all()
     result = []
@@ -89,6 +100,9 @@ def create_farm(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    if user.role not in ("owner", "qa_admin"):
+        raise HTTPException(403, "Создавать хозяйство может только владелец")
+
     kato_code = data.kato_code or user.kato_code
     if kato_code and not db.get(models.Kato, kato_code):
         raise HTTPException(400, "Выбран несуществующий регион КАТО")
@@ -116,7 +130,6 @@ def farm_passport(
     farm = _get_farm_for_user(db, user, farm_id)
     A, S = models.Animal, models.Species
 
-    # Считаем поголовье по видам
     rows = db.execute(
         select(A.species_id, S.name_ru, func.count(A.id))
         .outerjoin(S, S.id == A.species_id)
@@ -160,7 +173,7 @@ def update_farm(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    farm = _get_farm_for_user(db, user, farm_id)
+    farm = _get_owned_farm(db, user, farm_id)
     updates = data.model_dump(exclude_unset=True)
     if "kato_code" in updates and updates["kato_code"]:
         if not db.get(models.Kato, updates["kato_code"]):
@@ -189,9 +202,7 @@ def pens(
     db: Session = Depends(get_db),
 ):
     P, F = models.Pen, models.Farm
-    q = select(P, F.name).join(F, F.id == P.farm_id)
-    if not is_staff(user):
-        q = q.where(F.owner_id == user.id)
+    q = select(P, F.name).join(F, F.id == P.farm_id).where(F.id.in_(accessible_farm_ids(user)))
     if farm_id:
         q = q.where(P.farm_id == farm_id)
 
@@ -214,7 +225,7 @@ def create_pen(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    farm = _get_farm_for_user(db, user, data.farm_id)
+    farm = _get_owned_farm(db, user, data.farm_id)
     pen = models.Pen(
         farm_id=farm.id,
         name=data.name.strip(),
@@ -239,7 +250,7 @@ def update_pen(
     pen = db.get(models.Pen, pen_id)
     if not pen:
         raise HTTPException(404, "Место содержания не найдено")
-    farm = _get_farm_for_user(db, user, pen.farm_id)
+    farm = _get_owned_farm(db, user, pen.farm_id)
     for k, v in data.model_dump(exclude_unset=True).items():
         setattr(pen, k, v.strip() if isinstance(v, str) else v)
     db.commit()
@@ -258,8 +269,7 @@ def delete_pen(
     pen = db.get(models.Pen, pen_id)
     if not pen:
         raise HTTPException(404, "Место содержания не найдено")
-    _get_farm_for_user(db, user, pen.farm_id)
-    # Отвязываем животных перед удалением загона, чтобы не упасть по FK
+    _get_owned_farm(db, user, pen.farm_id)
     animals = db.scalars(select(models.Animal).where(models.Animal.pen_id == pen.id)).all()
     for a in animals:
         a.pen_id = None
@@ -274,9 +284,7 @@ def place_suggestions(
 ):
     """Готовые подсказки мест (загоны и пастбища) для поля 'Место' при создании задачи."""
     P, F = models.Pen, models.Farm
-    q = select(P, F.name).join(F, F.id == P.farm_id)
-    if not is_staff(user):
-        q = q.where(F.owner_id == user.id)
+    q = select(P, F.name).join(F, F.id == P.farm_id).where(F.id.in_(accessible_farm_ids(user)))
     rows = db.execute(q.order_by(F.name, P.name)).all()
     return [
         schemas.PlaceSuggestionOut(

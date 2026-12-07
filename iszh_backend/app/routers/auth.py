@@ -203,11 +203,15 @@ def register(data: schemas.RegisterIn, request: Request, db: Session = Depends(g
                                      "Обратитесь к администратору для проверки")
         verified = True
 
+    # Для роли vet сохраняем тип (private по умолчанию), для остальных — None
+    vet_type = (data.vet_type or "private") if data.role == "vet" else None
+
     user = models.User(
         iin_bin=data.iin_bin,
         full_name=data.full_name.strip(),
         phone=phone,
         role=data.role,
+        vet_type=vet_type,
         kato_code=data.kato_code,
         iin_verified=verified,
         consent_at=datetime.now(timezone.utc),
@@ -216,7 +220,8 @@ def register(data: schemas.RegisterIn, request: Request, db: Session = Depends(g
     db.add(user)
     try:
         db.flush()
-        if data.farm_name and data.farm_name.strip():
+        # Хозяйство создаём при регистрации только для роли owner
+        if data.role == "owner" and data.farm_name and data.farm_name.strip():
             db.add(models.Farm(
                 name=data.farm_name.strip(),
                 farm_type="Крестьянское хозяйство",

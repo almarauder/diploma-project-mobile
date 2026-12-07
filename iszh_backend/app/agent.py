@@ -169,10 +169,15 @@ def _propose(db, user, ctx, action, args, summary) -> dict:
 
 
 def t_propose_add_weight(db, user, args, ctx):
+    if user.role not in ("owner", "worker", "vet", "qa_admin"):
+        return {"error": "У вас нет прав на запись взвешивания"}
     a = _animal(db, user, {"animal_id": args.get("animal_id")})
     if a is None:
         return {"error": "Животное не найдено"}
-    kg = float(args["weight_kg"])
+    try:
+        kg = float(args["weight_kg"])
+    except (TypeError, ValueError):
+        return {"error": "Некорректное значение веса"}
     if not 0 < kg <= 3000:
         return {"error": "Вес должен быть больше 0 и не больше 3000 кг"}
     return _propose(db, user, ctx, "add_weight",
@@ -181,6 +186,8 @@ def t_propose_add_weight(db, user, args, ctx):
 
 
 def t_propose_plan_vaccination(db, user, args, ctx):
+    if user.role not in ("owner", "vet", "qa_admin"):
+        return {"error": "Планировать вакцинацию может только владелец хозяйства или ветеринар"}
     a = _animal(db, user, {"animal_id": args.get("animal_id")})
     if a is None:
         return {"error": "Животное не найдено"}
@@ -255,10 +262,17 @@ def apply_action(db: Session, user, pa: models.PendingAction) -> str:
     if a is None:
         raise ValueError("Животное недоступно")
     if pa.action == "add_weight":
-        db.add(models.WeightHistory(animal_id=a.id, weight_kg=float(args["weight_kg"]),
+        if user.role not in ("owner", "worker", "vet", "qa_admin"):
+            raise ValueError("Недостаточно прав для записи веса")
+        kg = float(args["weight_kg"])
+        if not 0 < kg <= 3000:
+            raise ValueError("Некорректный вес")
+        db.add(models.WeightHistory(animal_id=a.id, weight_kg=kg,
                                     method="chat", note=args.get("note") or None))
         return "Вес записан."
     if pa.action == "plan_vaccination":
+        if user.role not in ("owner", "vet", "qa_admin"):
+            raise ValueError("Недостаточно прав для планирования вакцинации")
         db.add(models.Vaccination(animal_id=a.id, vaccine_name=args["vaccine_name"],
                                   planned_at=datetime.fromisoformat(args["planned_at"]),
                                   status="planned", note=args.get("note") or None))

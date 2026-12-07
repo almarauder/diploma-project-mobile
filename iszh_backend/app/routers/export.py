@@ -1,20 +1,22 @@
 import io
 import os
+import re
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from fpdf import FPDF
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from sqlalchemy import select
+from openpyxl.styles import Font, PatternFill
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.database import get_db
 from app.routers.notifications import push_notification
-from app.security import current_user, get_animal_for, is_staff
+from app.security import accessible_farm_ids, current_user, get_animal_for, is_staff
 
 router = APIRouter(prefix="/export", tags=["export"])
 
@@ -187,9 +189,15 @@ def export_animal_card(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    if user.role not in ("owner", "vet", "qa_admin"):
+        raise HTTPException(403, "Формировать официальные карточки и выписки может только владелец или ветеринар")
+
     animal = get_animal_for(db, user, animal_id)
-    short_tag = (animal.inj_number or animal.tag_number or str(animal.id))[-4:]
-    safe_name = (animal.name or "Животное").replace(" ", "_")
+
+    raw_tag = re.sub(r"[^a-zA-Z0-9_-]", "", str(animal.inj_number or animal.tag_number or animal.id))
+    short_tag = raw_tag[-4:] or str(animal.id)
+    raw_name = animal.name or "Animal"
+    safe_name = re.sub(r"[^a-zA-Zа-яА-ЯёЁ0-9_-]", "_", raw_name)[:40].strip("_") or "Animal"
     today_str = date.today().strftime("%d-%m-%Y")
     file_name = f"{safe_name}_{short_tag}_{today_str}.{opts.format}"
 
@@ -201,7 +209,10 @@ def export_animal_card(
         media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
     # Сохраняем файл в хранилище и в реестр «Документы хозяйства»
-    saved_path = EXPORT_DIR / f"u{user.id}_{int(datetime.now().timestamp())}_{file_name}"
+    disk_name = f"u{user.id}_{int(datetime.now().timestamp())}_{file_name}"
+    saved_path = (EXPORT_DIR / disk_name).resolve()
+    if not saved_path.is_relative_to(EXPORT_DIR.resolve()):
+        raise HTTPException(400, "Недопустимое имя файла")
     saved_path.write_bytes(content)
 
     doc = models.FarmDocument(
@@ -225,10 +236,13 @@ def export_animal_card(
     )
     db.commit()
 
+    encoded_name = quote(file_name)
     return StreamingResponse(
         io.BytesIO(content),
         media_type=media_type,
-        headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
+        headers={
+            "Content-Disposition": f"attachment; filename=\"export.{opts.format}\"; filename*=UTF-8''{encoded_name}"
+        },
     )
 
 
@@ -239,7 +253,14 @@ def list_farm_documents(
     db: Session = Depends(get_db),
 ):
     D = models.FarmDocument
-    q = select(D).where(D.user_id == user.id)
+    if is_staff(user):
+        q = select(D)
+    elif user.role == "owner":
+        # Владелец видит свои документы и все документы по своим хозяйствам
+        q = select(D).where(or_(D.user_id == user.id, D.farm_id.in_(accessible_farm_ids(user))))
+    else:
+        q = select(D).where(D.user_id == user.id)
+
     if farm_id:
         q = q.where(D.farm_id == farm_id)
     return db.scalars(q.order_by(D.created_at.desc()).limit(100)).all()
@@ -252,9 +273,19 @@ def download_document(
     db: Session = Depends(get_db),
 ):
     doc = db.get(models.FarmDocument, doc_id)
-    if not doc or (not is_staff(user) and doc.user_id != user.id):
+    if not doc:
         raise HTTPException(404, "Документ не найден")
-    file_path = EXPORT_DIR / doc.file_name
-    if not file_path.exists():
+
+    has_access = is_staff(user) or doc.user_id == user.id
+    if not has_access and user.role == "owner" and doc.farm_id:
+        owned_farms = set(db.scalars(accessible_farm_ids(user)).all())
+        has_access = doc.farm_id in owned_farms
+
+    if not has_access:
+        raise HTTPException(404, "Документ не найден")
+
+    safe_disk_name = Path(doc.file_name).name
+    file_path = (EXPORT_DIR / safe_disk_name).resolve()
+    if not file_path.is_relative_to(EXPORT_DIR.resolve()) or not file_path.exists():
         raise HTTPException(404, "Файл документа не найден на диске")
-    return FileResponse(path=file_path, filename=doc.file_name)
+    return FileResponse(path=file_path, filename=safe_disk_name)
