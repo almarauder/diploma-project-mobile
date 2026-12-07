@@ -1,13 +1,48 @@
 import 'animal.dart';
 
-class VaccinationRecord {
-  const VaccinationRecord({required this.name, this.plannedAt, this.doneAt});
+enum VaccinationState { done, overdue, pending }
 
+class VaccinationRecord {
+  const VaccinationRecord({
+    required this.id,
+    required this.name,
+    this.plannedAt,
+    this.doneAt,
+    this.status,
+    this.vetId,
+    this.vetName,
+    this.note,
+    this.certificate,
+  });
+
+  final int id;
   final String name;
   final DateTime? plannedAt;
   final DateTime? doneAt;
+  final String? status;
+  final int? vetId;
 
-  bool get isDone => doneAt != null;
+  /// Имени ветеринара в backend пока нет (только vet_id). Если бэкенд начнёт отдавать `vet_name` — подхватится само.
+  final String? vetName;
+  final String? note;
+  final String? certificate;
+
+  bool get isDone {
+    final s = (status ?? '').toLowerCase();
+    return doneAt != null || s == 'done' || s == 'completed';
+  }
+
+  VaccinationState get state {
+    if (isDone) return VaccinationState.done;
+    final p = plannedAt;
+    if (p != null) {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      if (DateTime(p.year, p.month, p.day).isBefore(today))
+        return VaccinationState.overdue;
+    }
+    return VaccinationState.pending;
+  }
 }
 
 class InspectionRecord {
@@ -88,5 +123,21 @@ class AnimalDetails {
         ? 'года'
         : 'лет';
     return '$n $word';
+  }
+
+  /// «КРС · самец · 3 года»
+  String get summaryLine {
+    final s = sex;
+    return [
+      speciesLabel,
+      if (s != null) s.label.toLowerCase(),
+      ageText,
+    ].join(' · ');
+  }
+
+  /// «КХ «Береке» · Акмолинская область»
+  String get farmLine {
+    final farm = farmName ?? '—';
+    return region == null ? farm : '$farm · $region';
   }
 }

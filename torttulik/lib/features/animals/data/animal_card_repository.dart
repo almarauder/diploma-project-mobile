@@ -43,6 +43,29 @@ class AnimalCardRepository {
     );
   }
 
+  /// POST /animals/{id}/weights — новое измерение веса.
+  /// measured_at — дата-время; берём полдень выбранного дня, чтобы день не «съезжал» при переводе в UTC.
+  Future<void> addWeight({
+    required int animalId,
+    required double kg,
+    required DateTime date,
+    String? note,
+  }) async {
+    await _api.post(
+      '/animals/$animalId/weights',
+      body: {
+        'weight_kg': kg,
+        'measured_at': DateTime(
+          date.year,
+          date.month,
+          date.day,
+          12,
+        ).toUtc().toIso8601String(),
+        if (note != null && note.isNotEmpty) 'note': note,
+      },
+    );
+  }
+
   /// Область по коду КАТО: первые 2 цифры совпадают, остальные нули (например 190000000).
   String? _regionName(String? katoCode, List<Map<String, dynamic>> kato) {
     if (katoCode == null || katoCode.length < 2) return null;
@@ -70,9 +93,15 @@ class AnimalCardRepository {
         [
           for (final v in _list(j['vaccinations']))
             VaccinationRecord(
+              id: v['id'] as int,
               name: (v['vaccine_name'] as String?) ?? 'Вакцинация',
               plannedAt: _date(v['planned_at']),
               doneAt: _date(v['done_at']),
+              status: v['status'] as String?,
+              vetId: v['vet_id'] as int?,
+              vetName: v['vet_name'] as String?,
+              note: v['note'] as String?,
+              certificate: v['certificate_num'] as String?,
             ),
         ]..sort(
           (a, b) => (b.doneAt ?? b.plannedAt ?? DateTime(1970)).compareTo(

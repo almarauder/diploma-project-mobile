@@ -10,14 +10,14 @@ import '../data/animal_card_repository.dart';
 import '../domain/animal.dart';
 import '../domain/animal_details.dart';
 import 'widgets/health_record_sheet.dart';
+import 'widgets/metrics_tab.dart';
+import 'widgets/vaccination_sheet.dart';
+import 'widgets/weight_sheet.dart';
 
 enum _Section { passport, health, metrics }
 
 String _fmtDate(DateTime? d) =>
     d == null ? 'Без даты' : '${formatDayMonthRu(d)} ${d.year}';
-
-String _fmtKg(double v) =>
-    v == v.roundToDouble() ? '${v.toInt()} кг' : '${v.toStringAsFixed(1)} кг';
 
 class AnimalDetailsScreen extends StatefulWidget {
   const AnimalDetailsScreen({super.key, required this.animalId});
@@ -105,6 +105,35 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
     }
   }
 
+  Future<void> _addWeight() async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.neutral0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => WeightSheet(repo: _repo, animalId: widget.animalId),
+    );
+    if (saved == true && mounted) {
+      setState(() => _section = _Section.metrics);
+      _snack('Измерение добавлено');
+      _reload();
+    }
+  }
+
+  void _showVaccinations(String title, List<VaccinationRecord> items) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.neutral0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) => VaccinationSheet(title: title, items: items),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _data;
@@ -131,7 +160,7 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
 
   Widget _buildHeader(AnimalDetails? d) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 20, 12),
+      padding: const EdgeInsets.fromLTRB(8, 30, 20, 12),
       child: Row(
         children: [
           IconButton(
@@ -166,7 +195,8 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
               ],
             ),
           ),
-          if (d != null)
+          // карандаш — только на вкладке «Паспорт», как на макетах
+          if (d != null && _section == _Section.passport)
             GestureDetector(
               onTap: _edit,
               child: Container(
@@ -244,14 +274,30 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _Photo(d: d),
+                  // большое фото — на «Паспорте», на остальных вкладках — компактная строка
+                  if (_section == _Section.passport)
+                    _Photo(d: d)
+                  else
+                    _CompactSummary(d: d),
                   const SizedBox(height: 16),
                   _buildTabs(),
                   const SizedBox(height: 16),
                   switch (_section) {
                     _Section.passport => _PassportCard(d: d),
-                    _Section.health => _HealthTab(d: d),
-                    _Section.metrics => _MetricsTab(d: d),
+                    _Section.health => _HealthTab(
+                      d: d,
+                      onAddRecord: _addHealthRecord,
+                      onShowPlan: () => _showVaccinations(
+                        'План вакцинации',
+                        _planOrder(d.vaccinations),
+                      ),
+                      onShowDetails: (v) =>
+                          _showVaccinations('Детали вакцинации', [v]),
+                    ),
+                    _Section.metrics => MetricsTab(
+                      weights: d.weights,
+                      fallbackKg: d.lastWeightKg,
+                    ),
                   },
                 ],
               ),
@@ -261,6 +307,20 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
         _buildActions(),
       ],
     );
+  }
+
+  /// Сначала ожидающие и просроченные (ближайшие сверху), затем проведённые.
+  List<VaccinationRecord> _planOrder(List<VaccinationRecord> all) {
+    final pending = all.where((v) => !v.isDone).toList()
+      ..sort(
+        (a, b) => (a.plannedAt ?? DateTime(2100)).compareTo(
+          b.plannedAt ?? DateTime(2100),
+        ),
+      );
+    final done = all
+        .where((v) => v.isDone)
+        .toList(); // уже отсортированы: новые сверху
+    return [...pending, ...done];
   }
 
   Widget _buildTabs() {
@@ -284,40 +344,48 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
   }
 
   Widget _buildActions() {
+    final showSecondary = _section == _Section.passport;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           PrimaryButton(
-            title: 'Добавить запись здоровья',
+            title: _section == _Section.metrics
+                ? 'Добавить измерение'
+                : 'Добавить запись здоровья',
             icon: Icons.add,
-            onPressed: _addHealthRecord,
+            onPressed: _section == _Section.metrics
+                ? _addWeight
+                : _addHealthRecord,
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _SoftButton(
-                  label: 'Редактировать',
-                  icon: Icons.edit_outlined,
-                  filled: true,
-                  onTap: _edit,
+          if (showSecondary) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _SoftButton(
+                    label: 'Редактировать',
+                    icon: Icons.edit_outlined,
+                    filled: true,
+                    onTap: _edit,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _SoftButton(
-                  label: 'Экспорт',
-                  icon: Icons.file_download_outlined,
-                  filled: false,
-                  onTap: () => _snack(
-                    'Экспорт появится позже.',
-                  ), // TODO: экспорт карточки в PDF
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _SoftButton(
+                    label: 'Экспорт',
+                    icon: Icons.file_download_outlined,
+                    filled: false,
+                    onTap: () => _snack(
+                      'Экспорт появится позже.',
+                    ), // TODO: экспорт карточки в PDF
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -407,6 +475,82 @@ class _PhotoChip extends StatelessWidget {
   }
 }
 
+/// Компактная шапка вместо большого фото: миниатюра + вид, порода, хозяйство.
+class _CompactSummary extends StatelessWidget {
+  const _CompactSummary({required this.d});
+
+  final AnimalDetails d;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = d.photoUrl;
+    const placeholder = ImagePlaceholder(
+      label: 'ФОТО',
+      iconSize: 18,
+      borderRadius: 0,
+    );
+
+    return Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: SizedBox(
+            width: 56,
+            height: 64,
+            child: (url != null && url.isNotEmpty)
+                ? Image.network(
+                    url,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => placeholder,
+                  )
+                : placeholder,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                d.summaryLine,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.neutral900,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                d.breed,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.neutral600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                d.farmLine,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.neutral600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 // ───────────────────────── Вкладки ─────────────────────────
 
 class _TabPill extends StatelessWidget {
@@ -479,8 +623,6 @@ class _PassportCard extends StatelessWidget {
     final kindAndSex = sex == null
         ? d.speciesLabel
         : '${d.speciesLabel} · ${sex.label.toLowerCase()}';
-    final farm = d.farmName ?? '—';
-    final farmValue = d.region == null ? farm : '$farm · ${d.region}';
 
     final rows = [
       _InfoRow(
@@ -496,7 +638,7 @@ class _PassportCard extends StatelessWidget {
       _InfoRow(
         icon: Icons.layers_outlined,
         label: 'Хозяйство',
-        value: farmValue,
+        value: d.farmLine,
       ),
       _InfoRow(
         icon: Icons.sell_outlined,
@@ -590,178 +732,251 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-// ───────────────────────── Здоровье / Показатели ─────────────────────────
-// Дизайна этих вкладок пока нет — простые списки из данных карточки.
+// ───────────────────────── Здоровье ─────────────────────────
 
-class _Entry {
-  const _Entry(this.title, this.subtitle, {this.trailing});
-
-  final String title;
-  final String subtitle;
-  final String? trailing;
-}
-
-class _ListCard extends StatelessWidget {
-  const _ListCard({
-    required this.title,
-    required this.entries,
-    required this.emptyText,
+class _HealthTab extends StatelessWidget {
+  const _HealthTab({
+    required this.d,
+    required this.onAddRecord,
+    required this.onShowPlan,
+    required this.onShowDetails,
   });
 
-  final String title;
-  final List<_Entry> entries;
-  final String emptyText;
+  final AnimalDetails d;
+  final VoidCallback onAddRecord;
+  final VoidCallback onShowPlan;
+  final ValueChanged<VaccinationRecord> onShowDetails;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
-      decoration: _cardDecoration(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: AppColors.neutral900,
-            ),
+    // ближайшая невыполненная вакцинация (просроченные — первыми)
+    final pending = d.vaccinations.where((v) => !v.isDone).toList()
+      ..sort(
+        (a, b) => (a.plannedAt ?? DateTime(2100)).compareTo(
+          b.plannedAt ?? DateTime(2100),
+        ),
+      );
+    final next = pending.isEmpty ? null : pending.first;
+    final last = d.inspections.isEmpty
+        ? null
+        : d.inspections.first; // уже отсортированы: новые сверху
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Здоровье',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: AppColors.green800,
           ),
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: AppColors.neutral200),
-          if (entries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text(
-                emptyText,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral600,
-                ),
-              ),
-            )
-          else
-            for (var i = 0; i < entries.length; i++) ...[
-              if (i > 0) const Divider(height: 1, color: AppColors.neutral200),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            entries[i].title,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.neutral900,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            entries[i].subtitle,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: AppColors.neutral600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (entries[i].trailing != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.green100,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          entries[i].trailing!,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.green800,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-        ],
-      ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          'Состояние на ${_fmtDate(DateTime.now())}',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral600,
+          ),
+        ),
+        const SizedBox(height: 14),
+        _HealthStatusCard(status: d.status, last: last),
+        const SizedBox(height: 24),
+        _SectionHeader(
+          title: 'Вакцинации',
+          action: 'Посмотреть план →',
+          onTap: onShowPlan,
+        ),
+        const SizedBox(height: 12),
+        if (next == null)
+          const _EmptyCard(text: 'Запланированных вакцинаций нет')
+        else
+          _VaccinationCard(v: next, onDetails: () => onShowDetails(next)),
+        const SizedBox(height: 24),
+        _SectionHeader(
+          title: 'Осмотры',
+          action: '+ Осмотр',
+          onTap: onAddRecord,
+        ),
+        const SizedBox(height: 12),
+        _InspectionsCard(items: d.inspections),
+      ],
     );
   }
 }
 
-class _HealthTab extends StatelessWidget {
-  const _HealthTab({required this.d});
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.title,
+    required this.action,
+    required this.onTap,
+  });
 
-  final AnimalDetails d;
+  final String title;
+  final String action;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        _ListCard(
-          title: 'Вакцинации',
-          emptyText: 'Вакцинаций пока нет',
-          entries: [
-            for (final v in d.vaccinations)
-              _Entry(
-                v.name,
-                _fmtDate(v.doneAt ?? v.plannedAt),
-                trailing: v.isDone ? 'Сделана' : 'Запланирована',
-              ),
-          ],
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: AppColors.green800,
+          ),
         ),
-        const SizedBox(height: 14),
-        _ListCard(
-          title: 'Осмотры',
-          emptyText: 'Осмотров пока нет',
-          entries: [
-            for (final i in d.inspections)
-              _Entry(
-                i.title,
-                [
-                  _fmtDate(i.date),
-                  if (i.result != null && i.result!.isNotEmpty) i.result!,
-                  if (i.note != null && i.note!.isNotEmpty) i.note!,
-                ].join(' · '),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              action,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
               ),
-          ],
+            ),
+          ),
         ),
       ],
     );
   }
 }
 
-class _MetricsTab extends StatelessWidget {
-  const _MetricsTab({required this.d});
+class _HealthStatusCard extends StatelessWidget {
+  const _HealthStatusCard({required this.status, required this.last});
 
-  final AnimalDetails d;
+  final AnimalStatus status;
+  final InspectionRecord? last;
 
   @override
   Widget build(BuildContext context) {
-    final current =
-        d.lastWeightKg ?? (d.weights.isEmpty ? null : d.weights.first.kg);
+    final (label, fg, bg, icon) = switch (status) {
+      AnimalStatus.healthy => (
+        'В порядке',
+        AppColors.successText,
+        AppColors.successBg,
+        Icons.verified_user_outlined,
+      ),
+      AnimalStatus.sick => (
+        'Болен',
+        AppColors.errorText,
+        AppColors.errorBg,
+        Icons.health_and_safety_outlined,
+      ),
+      AnimalStatus.needsVaccination => (
+        'Нужна вакцинация',
+        AppColors.warningText,
+        AppColors.warningBg,
+        Icons.vaccines_outlined,
+      ),
+    };
+    final l = last;
+    final text = l == null
+        ? 'Осмотров пока не было'
+        : '${l.title} ${_fmtDate(l.date)}';
 
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: _cardDecoration(),
-          child: Row(
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: _cardDecoration(),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Icon(icon, size: 22, color: fg),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: fg,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  text,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.neutral600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VaccinationCard extends StatelessWidget {
+  const _VaccinationCard({required this.v, required this.onDetails});
+
+  final VaccinationRecord v;
+  final VoidCallback onDetails;
+
+  @override
+  Widget build(BuildContext context) {
+    final overdue = v.state == VaccinationState.overdue;
+    final accent = overdue ? AppColors.errorText : AppColors.warningText;
+    final bg1 = overdue ? AppColors.errorBg : AppColors.warningBg;
+    final bg2 = overdue ? const Color(0xFFF5D6D0) : const Color(0xFFF3DFB3);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [bg1, bg2],
+        ),
+        border: Border.all(color: accent.withAlpha(60)),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withAlpha(30),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
                 width: 40,
@@ -771,9 +986,9 @@ class _MetricsTab extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
-                  Icons.balance_outlined,
-                  size: 20,
-                  color: AppColors.green700,
+                  Icons.vaccines_outlined,
+                  size: 22,
+                  color: AppColors.green800,
                 ),
               ),
               const SizedBox(width: 12),
@@ -781,21 +996,31 @@ class _MetricsTab extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Текущий вес',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.neutral600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
                     Text(
-                      current == null ? 'Нет данных' : _fmtKg(current),
+                      v.name,
                       style: const TextStyle(
-                        fontSize: 22,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: AppColors.neutral900,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      vaccinationWhen(v.plannedAt),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      overdue ? 'ПРОСРОЧЕНА' : 'ОЖИДАЕТ ПРОВЕДЕНИЯ',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: accent.withAlpha(210),
                       ),
                     ),
                   ],
@@ -803,17 +1028,173 @@ class _MetricsTab extends StatelessWidget {
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
-        _ListCard(
-          title: 'История взвешиваний',
-          emptyText: 'Взвешиваний пока нет',
-          entries: [
-            for (final w in d.weights)
-              _Entry(_fmtKg(w.kg), _fmtDate(w.measuredAt)),
+          const SizedBox(height: 12),
+          Divider(height: 1, color: accent.withAlpha(45)),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Ветеринар',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.neutral600,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(
+                  vaccinationVetText(v),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral900,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onDetails,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 2),
+              child: Text(
+                'Детали вакцинации →',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.green700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InspectionsCard extends StatelessWidget {
+  const _InspectionsCard({required this.items});
+
+  final List<InspectionRecord> items;
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const _EmptyCard(text: 'Осмотров пока нет');
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: _cardDecoration(),
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.neutral200),
+            _InspectionTile(item: items[i]),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InspectionTile extends StatelessWidget {
+  const _InspectionTile({required this.item});
+
+  final InspectionRecord item;
+
+  @override
+  Widget build(BuildContext context) {
+    final result = item.result;
+    final note = item.note;
+    final subtitle = [
+      _fmtDate(item.date),
+      if (result != null && result.isNotEmpty) result,
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.green100,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.check_circle_outline,
+              size: 22,
+              color: AppColors.green700,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.neutral900,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.neutral600,
+                  ),
+                ),
+                if (note != null && note.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    note,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.neutral600,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: _cardDecoration(),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: AppColors.neutral600,
         ),
-      ],
+      ),
     );
   }
 }
