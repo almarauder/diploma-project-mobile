@@ -116,6 +116,16 @@ class AnimalBase(BaseModel):
     identification_date: date | None = None
     kato_code: str | None = None
 
+    @field_validator("gender", "health_status", "status", mode="before")
+    @classmethod
+    def normalize_upper(cls, v):
+        if isinstance(v, str):
+            v = v.strip().upper()
+            return v if v else None
+        return v
+
+
+class _AnimalTagValidator(BaseModel):
     @field_validator("tag_number", "inj_number", mode="before")
     @classmethod
     def normalize_kz_tag(cls, v):
@@ -127,35 +137,26 @@ class AnimalBase(BaseModel):
         # Если ввели 10 цифр без префикса KZ (например 0200000001), аккуратно дополняем
         if re.fullmatch(r"\d{10}", cleaned):
             cleaned = f"KZ{cleaned}"
-        # Строгая проверка стандарта ИСЖ: KZ + 2 цифры региона + 8 цифр номера (либо старый формат KZA...)
-        if not re.fullmatch(r"KZ[A-Z0-9]{10}", cleaned):
+        # Строгая проверка стандарта ИСЖ: KZ + 10 символов либо старый формат KZA + 10 цифр
+        if not re.fullmatch(r"KZ(?:[A-Z0-9]{10}|A\d{10})", cleaned):
             raise ValueError("Номер бирки должен соответствовать формату KZ 00 0000 0000 (KZ и 10 символов)")
         return cleaned
 
-    @field_validator("gender", "health_status", "status", mode="before")
-    @classmethod
-    def normalize_upper(cls, v):
-        if isinstance(v, str):
-            v = v.strip().upper()
-            return v if v else None
-        return v
 
-
-class AnimalCreate(AnimalBase):
+class AnimalCreate(AnimalBase, _AnimalTagValidator):
     species_id: int = Field(..., gt=0)
     gender: Literal["M", "F"]
     health_status: str = "HEALTHY"
     status: str = "ACTIVE"
 
 
-class AnimalUpdate(AnimalBase):
+class AnimalUpdate(AnimalBase, _AnimalTagValidator):
     pass
 
 
 class AnimalOut(AnimalBase, ORM):
     id: int
     created_at: datetime | None = None
-
 
 class WeightCreate(BaseModel):
     weight_kg: float = Field(gt=0, le=3000)
