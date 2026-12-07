@@ -60,7 +60,7 @@ def list_animals(
     farm_id: int | None = None,
     pen_id: int | None = None,
     status: str = "ACTIVE",
-    limit: int = Query(50, le=200),
+    limit: int = Query(50,ge=1, le=1000),
     offset: int = 0,
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),

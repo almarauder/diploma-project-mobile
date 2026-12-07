@@ -148,7 +148,7 @@ def list_tasks(
     status: str = Query("all", pattern="^(all|upcoming|overdue|done)$"),
     kind: str | None = None,
     on_date: date | None = Query(None, alias="date"),
-    limit: int = Query(50, le=200),
+    limit: int = Query(50, le=1000),
     offset: int = 0,
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
