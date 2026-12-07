@@ -126,7 +126,7 @@ class AnimalBase(BaseModel):
 
 
 class _AnimalTagValidator(BaseModel):
-    @field_validator("tag_number", "inj_number", mode="before")
+    @field_validator("tag_number", "inj_number", mode="before", check_fields=False)
     @classmethod
     def normalize_kz_tag(cls, v):
         if not isinstance(v, str):
@@ -134,10 +134,8 @@ class _AnimalTagValidator(BaseModel):
         cleaned = re.sub(r"\s+", "", v).upper()
         if not cleaned:
             return None
-        # Если ввели 10 цифр без префикса KZ (например 0200000001), аккуратно дополняем
         if re.fullmatch(r"\d{10}", cleaned):
             cleaned = f"KZ{cleaned}"
-        # Строгая проверка стандарта ИСЖ: KZ + 10 символов либо старый формат KZA + 10 цифр
         if not re.fullmatch(r"KZ(?:[A-Z0-9]{10}|A\d{10})", cleaned):
             raise ValueError("Номер бирки должен соответствовать формату KZ 00 0000 0000 (KZ и 10 символов)")
         return cleaned
