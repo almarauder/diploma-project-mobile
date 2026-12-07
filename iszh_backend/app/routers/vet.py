@@ -1,6 +1,5 @@
-import re  # добавь импорт в начало vet.py
-from datetime import date, timedelta, timezone, datetime
-from app.routers.notifications import push_notification
+import re
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -9,7 +8,15 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.database import get_db
-from app.security import accessible_animal_ids, current_user, get_animal_for, is_staff, animals_filter
+from app.routers.notifications import push_notification
+from app.security import (
+    accessible_animal_ids,
+    animals_filter,
+    current_user,
+    get_animal_for,
+    is_state_vet,
+    is_vet,
+)
 
 router = APIRouter(prefix="/vet", tags=["vet"])
 
@@ -22,9 +29,9 @@ def _commit(db: Session):
         raise HTTPException(409, "Неверная ссылка (животное или пользователь не найдены)")
 
 
-def _staff_only(user: models.User, what: str):
-    if not is_staff(user):
-        raise HTTPException(403, f"{what} может только ветеринар или администратор")
+def _vet_only(user: models.User, what: str):
+    if not is_vet(user):
+        raise HTTPException(403, f"{what} может только ветеринар")
 
 
 def _vaccination_for(db: Session, user: models.User, vac_id: int) -> models.Vaccination:
@@ -51,11 +58,18 @@ def list_vaccinations(animal_id: int | None = None, status: str | None = None,
 @router.post("/vaccinations", response_model=schemas.VaccinationOut, status_code=201)
 def create_vaccination(data: schemas.VaccinationCreate, user: models.User = Depends(current_user),
                        db: Session = Depends(get_db)):
+    if user.role not in ("owner", "vet", "qa_admin"):
+        raise HTTPException(403, "Планировать и проводить вакцинацию может владелец или ветеринар")
+
     get_animal_for(db, user, data.animal_id)
     payload = data.model_dump(exclude_none=True)
+
     if payload.get("status") == "done" or payload.get("done_at"):
-        _staff_only(user, "Отметить вакцинацию выполненной")
-    if is_staff(user):
+        _vet_only(user, "Отметить вакцинацию выполненной")
+    if payload.get("certificate_num") and not is_state_vet(user):
+        raise HTTPException(403, "Присваивать официальный номер ветсертификата может только госветврач")
+
+    if is_vet(user):
         payload.setdefault("vet_id", user.id)
     row = models.Vaccination(**payload)
     db.add(row)
@@ -67,10 +81,17 @@ def create_vaccination(data: schemas.VaccinationCreate, user: models.User = Depe
 @router.patch("/vaccinations/{vac_id}", response_model=schemas.VaccinationOut)
 def update_vaccination(vac_id: int, data: schemas.VaccinationUpdate,
                        user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.role not in ("owner", "vet", "qa_admin"):
+        raise HTTPException(403, "Изменять запись о вакцинации может владелец или ветеринар")
+
     row = _vaccination_for(db, user, vac_id)
     updates = data.model_dump(exclude_unset=True)
-    if updates.get("status") == "done" or "done_at" in updates or "certificate_num" in updates:
-        _staff_only(user, "Отметить вакцинацию выполненной")
+
+    if updates.get("status") == "done" or "done_at" in updates:
+        _vet_only(user, "Отметить вакцинацию выполненной")
+    if "certificate_num" in updates and updates["certificate_num"] and not is_state_vet(user):
+        raise HTTPException(403, "Присваивать официальный номер ветсертификата может только госветврач")
+
     for k, v in updates.items():
         setattr(row, k, v)
     _commit(db)
@@ -81,7 +102,7 @@ def update_vaccination(vac_id: int, data: schemas.VaccinationUpdate,
 @router.post("/vaccinations/{vac_id}/done", response_model=schemas.VaccinationOut)
 def mark_vaccination_done(vac_id: int, user: models.User = Depends(current_user),
                           db: Session = Depends(get_db)):
-    _staff_only(user, "Отметить вакцинацию выполненной")
+    _vet_only(user, "Отметить вакцинацию выполненной")
     row = _vaccination_for(db, user, vac_id)
     row.done_at = datetime.now(timezone.utc)
     row.status = "done"
@@ -105,7 +126,7 @@ def list_inspections(animal_id: int | None = None, user: models.User = Depends(c
 @router.post("/inspections", response_model=schemas.InspectionOut, status_code=201)
 def create_inspection(data: schemas.InspectionCreate, user: models.User = Depends(current_user),
                       db: Session = Depends(get_db)):
-    _staff_only(user, "Создавать осмотры")
+    _vet_only(user, "Создавать ветеринарные осмотры")
     get_animal_for(db, user, data.animal_id)
     payload = data.model_dump(exclude_none=True)
     payload["inspector_id"] = user.id
@@ -114,6 +135,9 @@ def create_inspection(data: schemas.InspectionCreate, user: models.User = Depend
     _commit(db)
     db.refresh(row)
     return row
+
+
+# ───── обход стада (Herd Rounds) ─────
 def _age_label(birth_date: date | None) -> str | None:
     if not birth_date:
         return None
@@ -192,8 +216,14 @@ def _build_round_summary(db: Session, user: models.User, r: models.HerdRound) ->
     )
 
 
+def _require_round_role(user: models.User):
+    if user.role not in ("owner", "worker", "qa_admin"):
+        raise HTTPException(403, "Проводить обход стада может только владелец или работник хозяйства")
+
+
 @router.get("/rounds/active", response_model=schemas.RoundSummaryOut | None)
 def get_active_round(user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    _require_round_role(user)
     r = db.scalar(
         select(models.HerdRound)
         .where(models.HerdRound.user_id == user.id, models.HerdRound.status == "active")
@@ -211,7 +241,7 @@ def start_round(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    # Если уже есть незавершённый обход — возвращаем его, чтобы прогресс не потерялся
+    _require_round_role(user)
     existing = db.scalar(
         select(models.HerdRound)
         .where(models.HerdRound.user_id == user.id, models.HerdRound.status == "active")
@@ -240,6 +270,7 @@ def scan_in_round(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    _require_round_role(user)
     r = db.get(models.HerdRound, round_id)
     if not r or r.user_id != user.id:
         raise HTTPException(404, "Сессия обхода не найдена")
@@ -279,21 +310,22 @@ def scan_in_round(
             scanned_at=now,
         ))
 
-    # Обновляем статус здоровья и при необходимости ставим задачу + уведомление
+    # Обновляем статус здоровья; если сканировал работник — ставим задачу и уведомление владельцу фермы
     tag = animal.inj_number or animal.tag_number or f"ID {animal.id}"
+    notify_user_id = animal.owner_id or user.id
     if data.status == "needs_inspection":
         animal.health_status = "NEEDS_INSPECTION"
         db.add(models.Task(
-            user_id=user.id,
+            user_id=notify_user_id,
             animal_id=animal.id,
             kind="inspection",
             title=f"Осмотр после обхода: {animal.name or tag}",
-            note=data.note or "Отмечено при утреннем обходе стада",
+            note=data.note or f"Отмечено при обходе ({user.full_name})",
             due_at=now + timedelta(hours=4),
         ))
         push_notification(
             db,
-            user_id=user.id,
+            user_id=notify_user_id,
             kind="inspection",
             title="Животному нужен осмотр",
             body=f"{animal.name or 'Животное'} · Бирка №{tag}",
@@ -315,6 +347,7 @@ def finish_round(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    _require_round_role(user)
     r = db.get(models.HerdRound, round_id)
     if not r or r.user_id != user.id:
         raise HTTPException(404, "Сессия обхода не найдена")
@@ -322,7 +355,6 @@ def finish_round(
         r.status = "finished"
         r.finished_at = datetime.now(timezone.utc)
         summary = _build_round_summary(db, user, r)
-        # Одно итоговое ненавязчивое уведомление о завершении обхода
         push_notification(
             db,
             user_id=user.id,

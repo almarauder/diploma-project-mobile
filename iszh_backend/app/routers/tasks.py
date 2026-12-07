@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app import models, schemas
 from app.database import get_db
-from app.security import accessible_animal_ids, current_user, get_animal_for, is_staff
+from app.security import accessible_animal_ids, current_user, get_animal_for, is_vet
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -108,7 +108,7 @@ def task_items(db: Session, user: models.User, now=None) -> list[schemas.TaskOut
                 status=_status(done_at, v.planned_at, now),
                 animal_id=v.animal_id,
                 animal_label=_label(inj, name),
-                can_complete=is_staff(user) and not finished,
+                can_complete=is_vet(user) and not finished,
             )
         )
     return items

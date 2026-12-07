@@ -98,7 +98,7 @@ def refresh_notifications(db: Session, user: models.User) -> None:
         )
         .limit(50)
     )
-    if is_staff(user):
+    if user.role == "vet":
         vq = vq.where(V.vet_id == user.id)
 
     for v, inj, tag in db.execute(vq):
@@ -149,7 +149,6 @@ def refresh_notifications(db: Session, user: models.User) -> None:
             .on_conflict_do_nothing(index_elements=["user_id", "dedupe_key"])
         )
         db.commit()
-
 
 def unread_count(db: Session, user: models.User) -> int:
     N = models.Notification

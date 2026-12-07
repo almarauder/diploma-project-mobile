@@ -1,8 +1,14 @@
 import secrets
+
+import io
+from PIL import Image
+from fastapi.responses import FileResponse
+
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models, schemas
@@ -50,12 +56,37 @@ def update_me(
     user: models.User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    updates = data.model_dump(exclude_unset=True)
+    allowed_fields = {"full_name", "email", "birth_date", "avatar_url", "kato_code"}
+    updates = {
+        k: v for k, v in data.model_dump(exclude_unset=True).items()
+        if k in allowed_fields
+    }
+
     if "kato_code" in updates and updates["kato_code"]:
         if not db.get(models.Kato, updates["kato_code"]):
             raise HTTPException(400, "Выбран несуществующий регион КАТО")
+
+    if "avatar_url" in updates and updates["avatar_url"]:
+        url = updates["avatar_url"].strip()
+        if not url.startswith(("/me/uploads/", "/uploads/")):
+            raise HTTPException(400, "Недопустимый URL аватара")
+        updates["avatar_url"] = url
+
+    if "email" in updates and updates["email"]:
+        email = updates["email"].strip().lower()
+        exists = db.scalar(
+            select(models.User.id).where(
+                models.User.email == email,
+                models.User.id != user.id,
+            )
+        )
+        if exists:
+            raise HTTPException(409, "Этот email уже используется другим пользователем")
+        updates["email"] = email
+
     for k, v in updates.items():
         setattr(user, k, v.strip() if isinstance(v, str) else v)
+
     db.commit()
     db.refresh(user)
     return _serialize_me(db, user)
@@ -66,18 +97,29 @@ async def upload_photo(
     file: UploadFile = File(...),
     user: models.User = Depends(current_user),
 ):
-    """Загрузка фото животного или аватарки пользователя."""
     ext = ALLOWED_IMAGE_TYPES.get(file.content_type or "")
     if not ext:
         raise HTTPException(400, "Поддерживаются только изображения JPG, PNG или WebP")
     content = await file.read()
     if len(content) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "Размер фото не должен превышать 8 МБ")
+    try:
+        img = Image.open(io.BytesIO(content))
+        img.verify()
+    except Exception:
+        raise HTTPException(400, "Файл повреждён или не является изображением")
 
     fname = f"u{user.id}_{secrets.token_hex(8)}{ext}"
     (UPLOAD_DIR / fname).write_bytes(content)
-    return {"url": f"/uploads/{fname}"}
+    return {"url": f"/me/uploads/{fname}"}
 
+@router.get("/me/uploads/{file_name}")
+def get_uploaded_photo(file_name: str, user: models.User = Depends(current_user)):
+    safe_name = Path(file_name).name  # защита от Path Traversal (../)
+    file_path = UPLOAD_DIR / safe_name
+    if not file_path.exists():
+        raise HTTPException(404, "Файл не найден")
+    return FileResponse(file_path)
 
 @router.post("/me/consent")
 def accept_consent(user: models.User = Depends(current_user), db: Session = Depends(get_db)):

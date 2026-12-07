@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from app import models, outbox  # noqa: F401  (outbox включает слежение за изменениями)
 from app.config import settings
 from app.database import Base, engine
-from app.routers import (animals, auth, chat, export, me, notifications, reference, sync,
+from app.routers import (access, animals, auth, chat, export, me, notifications, reference, sync,
                          tasks, telemetry, vet)
 from app.security import current_user, require_admin_key
 from app.sync_iszh import full_sync
@@ -110,6 +110,7 @@ app.include_router(vet.router)
 app.include_router(telemetry.router)
 app.include_router(sync.router, dependencies=[Depends(require_admin_key)])
 app.include_router(export.router)
+app.include_router(access.router)
 
 
 @app.get("/health")

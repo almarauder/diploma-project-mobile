@@ -264,12 +264,14 @@ class VerifyIn(PhoneIn):
     code: str = Field(pattern=r"^\d{4}$")
 
 
+# В RegisterIn обнови поле role и добавь vet_type:
 class RegisterIn(BaseModel):
     registration_token: str
     full_name: str = Field(min_length=2, max_length=255)
     iin_bin: str = Field(pattern=r"^\d{12}$")
     consent: bool
-    role: Literal["owner", "vet"] = "owner"
+    role: Literal["owner", "worker", "vet"] = "owner"
+    vet_type: Literal["private", "state"] | None = "private"
     farm_name: str | None = Field(None, min_length=2, max_length=255)
     kato_code: str | None = None
 
@@ -489,3 +491,47 @@ class FarmDocumentOut(ORM):
     title: str
     file_name: str
     created_at: datetime
+
+class FarmMemberAddIn(BaseModel):
+    phone_or_iin: str = Field(min_length=10, max_length=20)
+    member_role: Literal["worker", "private_vet"] = "worker"
+    pen_id: int | None = Field(None, gt=0)
+
+class FarmMemberOut(ORM):
+    id: int
+    farm_id: int
+    user_id: int
+    user_name: str | None = None
+    user_phone: str | None = None
+    member_role: str
+    pen_id: int | None = None
+    pen_name: str | None = None
+    status: str
+    created_at: datetime
+
+class VetRequestCreateIn(BaseModel):
+    vet_id: int = Field(..., gt=0)
+    farm_id: int | None = Field(None, gt=0)
+    animal_id: int | None = Field(None, gt=0)
+    note: str | None = Field(None, max_length=1000)
+
+class VetRequestRespondIn(BaseModel):
+    status: Literal["accepted", "rejected", "completed"]
+
+class VetRequestOut(ORM):
+    id: int
+    owner_id: int
+    owner_name: str | None = None
+    vet_id: int
+    vet_name: str | None = None
+    farm_id: int | None = None
+    farm_name: str | None = None
+    animal_id: int | None = None
+    animal_label: str | None = None
+    status: str
+    note: str | None = None
+    created_at: datetime
+
+class VetKatoAssignIn(BaseModel):
+    vet_id: int = Field(..., gt=0)
+    kato_code: str = Field(min_length=9, max_length=20)

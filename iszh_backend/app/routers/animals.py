@@ -22,9 +22,23 @@ def _calc_weight_stats(weights: list[models.WeightHistory]):
     return cur, prev, delta_kg, delta_pct
 
 def _check_placement(db: Session, user: models.User, farm_id, pen_id):
-    """Обычный владелец размещает животных только в своих хозяйствах и загонах."""
-    if is_staff(user):
+    """Проверка прав на размещение животного в хозяйстве и загоне."""
+    if is_staff(user):  # qa_admin может всё
         return
+    if user.role == "worker":
+        fm = db.scalar(
+            select(models.FarmMember).where(
+                models.FarmMember.user_id == user.id,
+                models.FarmMember.farm_id == farm_id,
+                models.FarmMember.status == "active",
+            )
+        ) if farm_id else None
+        if not fm:
+            raise HTTPException(403, "Вы не прикреплены к этому хозяйству")
+        if fm.pen_id and pen_id and fm.pen_id != pen_id:
+            raise HTTPException(403, "Вы можете работать только в своём загоне")
+        return
+
     if farm_id:
         farm = db.get(models.Farm, farm_id)
         if not farm or farm.owner_id != user.id:
@@ -34,7 +48,6 @@ def _check_placement(db: Session, user: models.User, farm_id, pen_id):
         farm = db.get(models.Farm, pen.farm_id) if pen else None
         if not farm or farm.owner_id != user.id:
             raise HTTPException(403, "Нельзя использовать чужой загон")
-
 
 @router.get("", response_model=list[schemas.AnimalOut])
 def list_animals(
@@ -235,6 +248,9 @@ def _raise_animal_integrity_error(err: IntegrityError):
 @router.post("", response_model=schemas.AnimalOut, status_code=201)
 def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(current_user),
                   db: Session = Depends(get_db)):
+    if user.role not in ("owner", "worker", "qa_admin"):
+        raise HTTPException(403, "Добавлять животных может только владелец или работник хозяйства")
+
     payload = data.model_dump(exclude_none=True)
     initial_weight = payload.pop("weight_kg", None)
 
@@ -244,21 +260,51 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
     elif payload.get("inj_number") and not payload.get("tag_number"):
         payload["tag_number"] = payload["inj_number"]
 
-    # 2. Автоподстановка владельца
-    if not is_staff(user):
-        payload["owner_id"] = user.id
-    else:
-        payload.setdefault("owner_id", user.id)
-
-    # 3. Автоподстановка хозяйства (если указан pen_id -> берём его farm_id; иначе если хозяйство у владельца одно -> подставляем его)
+    # 2. Автоподстановка хозяйства (если указан pen_id -> берём его farm_id)
     if payload.get("pen_id") and not payload.get("farm_id"):
         pen = db.get(models.Pen, payload["pen_id"])
         if pen:
             payload["farm_id"] = pen.farm_id
-    elif not payload.get("farm_id") and payload.get("owner_id"):
-        user_farms = db.scalars(select(models.Farm).where(models.Farm.owner_id == payload["owner_id"])).all()
-        if len(user_farms) == 1:
-            payload["farm_id"] = user_farms[0].id
+
+    # 3. Определение владельца (owner_id) и фермы в зависимости от роли
+    if user.role == "worker":
+        # Работник не может стать владельцем — ищем ферму, куда он назначен
+        q_fm = select(models.FarmMember).where(
+            models.FarmMember.user_id == user.id,
+            models.FarmMember.member_role == "worker",
+            models.FarmMember.status == "active",
+        )
+        if payload.get("farm_id"):
+            q_fm = q_fm.where(models.FarmMember.farm_id == payload["farm_id"])
+        memberships = db.scalars(q_fm).all()
+        if not memberships:
+            raise HTTPException(403, "Вы не прикреплены ни к одному хозяйству")
+        if len(memberships) > 1 and not payload.get("farm_id"):
+            raise HTTPException(400, "Укажите farm_id, так как вы работаете в нескольких хозяйствах")
+
+        fm = memberships[0]
+        if fm.pen_id and payload.get("pen_id") and payload["pen_id"] != fm.pen_id:
+            raise HTTPException(403, "Вы закреплены за другим загоном")
+        if fm.pen_id and not payload.get("pen_id"):
+            payload["pen_id"] = fm.pen_id
+
+        farm = db.get(models.Farm, fm.farm_id)
+        payload["farm_id"] = farm.id
+        payload["owner_id"] = farm.owner_id  # Юридический владелец — хозяин фермы!
+
+    elif user.role == "owner":
+        payload["owner_id"] = user.id
+        if not payload.get("farm_id"):
+            user_farms = db.scalars(select(models.Farm).where(models.Farm.owner_id == user.id)).all()
+            if len(user_farms) == 1:
+                payload["farm_id"] = user_farms[0].id
+
+    else:  # qa_admin (тестировщик Серик)
+        payload.setdefault("owner_id", user.id)
+        if not payload.get("farm_id"):
+            user_farms = db.scalars(select(models.Farm).where(models.Farm.owner_id == payload["owner_id"])).all()
+            if len(user_farms) == 1:
+                payload["farm_id"] = user_farms[0].id
 
     _check_placement(db, user, payload.get("farm_id"), payload.get("pen_id"))
 
@@ -301,6 +347,8 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
             pen = db.get(models.Pen, animal.pen_id)
             if pen:
                 parts.append(pen.name)
+        if user.role == "worker":
+            parts.append(f"добавил работник {user.full_name}")
 
         push_notification(
             db,
@@ -344,20 +392,39 @@ def create_animal(data: schemas.AnimalCreate, user: models.User = Depends(curren
 @router.patch("/{animal_id}", response_model=schemas.AnimalOut)
 def update_animal(animal_id: int, data: schemas.AnimalUpdate,
                   user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.role not in ("owner", "worker", "vet", "qa_admin"):
+        raise HTTPException(403, "У вас нет прав на редактирование карточки животного")
+
     animal = get_animal_for(db, user, animal_id)
     updates = data.model_dump(exclude_unset=True)
     new_weight = updates.pop("weight_kg", None)
 
-    if not is_staff(user):
-        updates.pop("owner_id", None)          # смена владельца только через перемещение
+    # Ограничение редактируемых полей в зависимости от роли
+    if user.role == "vet":
+        allowed = {"health_status", "notes"}
+        forbidden = set(updates.keys()) - allowed
+        if forbidden:
+            raise HTTPException(403, "Ветеринар может изменять только статус здоровья, вес и заметки")
+    elif user.role == "worker":
+        allowed = {"health_status", "pen_id", "notes", "photo_url"}
+        forbidden = set(updates.keys()) - allowed
+        if forbidden:
+            raise HTTPException(403, "Работник может изменять только статус здоровья, загон, фото и заметки")
+    elif user.role == "owner":
+        updates.pop("owner_id", None)  # смена владельца только через перемещение
 
-    # Если передали загон без хозяйства — автоматически подставляем хозяйство этого загона
-    if updates.get("pen_id") and "farm_id" not in updates:
+    # Если работник или владелец меняет загон — проверяем доступ и подставляем farm_id
+    if updates.get("pen_id"):
         pen = db.get(models.Pen, updates["pen_id"])
-        if pen:
+        if not pen:
+            raise HTTPException(404, "Указанный загон не найден")
+        if user.role == "worker" and pen.farm_id != animal.farm_id:
+            raise HTTPException(403, "Работник не может переводить животное в другое хозяйство")
+        if "farm_id" not in updates:
             updates["farm_id"] = pen.farm_id
 
-    _check_placement(db, user, updates.get("farm_id"), updates.get("pen_id"))
+    if "farm_id" in updates or "pen_id" in updates:
+        _check_placement(db, user, updates.get("farm_id", animal.farm_id), updates.get("pen_id"))
 
     # Защита и синхронизация бирки / ИНЖ
     if animal.iszh_id:
@@ -410,7 +477,7 @@ def update_animal(animal_id: int, data: schemas.AnimalUpdate,
 @router.delete("/{animal_id}", status_code=204)
 def delete_animal(animal_id: int, user: models.User = Depends(current_user),
                   db: Session = Depends(get_db)):
-    if user.role != "admin":
+    if user.role != "admin, qa_admin":
         raise HTTPException(403, "Удалять животных может только администратор")
     animal = get_animal_for(db, user, animal_id)
     db.delete(animal)
@@ -475,16 +542,45 @@ def list_movements(animal_id: int, user: models.User = Depends(current_user), db
 @router.post("/{animal_id}/movements", response_model=schemas.MovementOut, status_code=201)
 def add_movement(animal_id: int, data: schemas.MovementCreate,
                  user: models.User = Depends(current_user), db: Session = Depends(get_db)):
+    if user.role not in ("owner", "qa_admin"):
+        raise HTTPException(403, "Оформлять перемещение и смену владельца может только владелец")
+
     animal = get_animal_for(db, user, animal_id)
     payload = data.model_dump(exclude_none=True)
+
     if is_staff(user):
         payload.setdefault("from_owner_id", animal.owner_id)
     else:
-        payload["from_owner_id"] = animal.owner_id     # «от кого» нельзя подделать
+        payload["from_owner_id"] = animal.owner_id  # «от кого» нельзя подделать
+
+    payload.setdefault("from_kato", animal.kato_code)
+
+    # При межрайонном перемещении проверяем наличие ветсправки (кроме qa_admin для свободного теста)
+    if (
+        user.role != "qa_admin"
+        and payload.get("to_kato")
+        and payload.get("from_kato")
+        and payload["to_kato"] != payload["from_kato"]
+        and not payload.get("vet_certificate")
+    ):
+        raise HTTPException(400, "Для перемещения в другой округ КАТО требуется номер ветсправки (vet_certificate)")
+
     mv = models.Movement(animal_id=animal_id, **payload)
     db.add(mv)
-    if data.to_owner_id:
+
+    # Если сменился владелец — переводим животное на него и отвязываем от старой фермы/загона
+    if data.to_owner_id and data.to_owner_id != animal.owner_id:
+        new_owner = db.get(models.User, data.to_owner_id)
+        if not new_owner:
+            raise HTTPException(404, "Новый владелец не найден")
         animal.owner_id = data.to_owner_id
+        animal.pen_id = None
+        new_farms = db.scalars(select(models.Farm).where(models.Farm.owner_id == data.to_owner_id)).all()
+        animal.farm_id = new_farms[0].id if len(new_farms) == 1 else None
+
+    if data.to_kato:
+        animal.kato_code = data.to_kato
+
     try:
         db.commit()
     except IntegrityError:
