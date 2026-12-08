@@ -114,24 +114,58 @@ def run_sync() -> dict:
         stats["user_conflicts"] = conflicts
         user_map = id_map(db, "users")
 
-        # 4. Животные. Ключ — номер ИНЖ.
+        # 4. Животные. Ключ — номер ИНЖ (с учётом привязки по iszh_id, если бирка менялась).
         animals = read(src, """
-            SELECT id, inj_number, rfid_chip, species_id, breed_id, gender, birth_date,
-                   color_suit, owner_id, kato_code, status, mother_inj, identification_date
-            FROM iszh.animals""")
+                            SELECT id,
+                                   inj_number,
+                                   rfid_chip,
+                                   species_id,
+                                   breed_id,
+                                   gender,
+                                   birth_date,
+                                   color_suit,
+                                   owner_id,
+                                   kato_code,
+                                   status,
+                                   mother_inj,
+                                   identification_date
+                            FROM iszh.animals""")
         blocked = {r[0] for r in db.execute(text("""
-            SELECT DISTINCT a.inj_number FROM animals a
-            JOIN iszh_outbox o ON o.entity = 'animal' AND o.entity_id = a.id
-            WHERE o.status IN ('pending', 'waiting', 'error')"""))}
+                                                 SELECT DISTINCT a.inj_number
+                                                 FROM animals a
+                                                          JOIN iszh_outbox o ON o.entity = 'animal' AND o.entity_id = a.id
+                                                 WHERE o.status IN ('pending', 'waiting', 'error')"""))}
         animals = [a for a in animals if a["inj_number"] and a["inj_number"] not in blocked]
 
-        existing_rfids = {
-            r[0]: r[1]
-            for r in db.execute(text("SELECT rfid_chip, inj_number FROM animals WHERE rfid_chip IS NOT NULL"))
-        }
+        existing_animals = list(db.execute(
+            text("SELECT id, iszh_id, inj_number, rfid_chip FROM animals")).mappings())
+        by_iszh_id = {str(r["iszh_id"]): r for r in existing_animals if r["iszh_id"] is not None}
+        occupied_injs = {r["inj_number"]: r["id"] for r in existing_animals if r["inj_number"]}
+        existing_rfids = {r["rfid_chip"]: r["inj_number"] for r in existing_animals if r["rfid_chip"]}
+
         seen_rfids = set()
+        seen_iszh_ids = set()
         rows = []
         for a in animals:
+            iszh_str = s(a["id"])
+            if iszh_str in seen_iszh_ids:
+                continue
+            seen_iszh_ids.add(iszh_str)
+
+            # Если запись с таким iszh_id уже есть в БД, но у неё старый/другой inj_number — синхронизируем inj_number
+            loc_by_iszh = by_iszh_id.get(iszh_str)
+            if loc_by_iszh and loc_by_iszh["inj_number"] != a["inj_number"]:
+                if a["inj_number"] not in occupied_injs:
+                    db.execute(
+                        text("UPDATE animals SET inj_number = :inj WHERE id = :id"),
+                        {"inj": a["inj_number"], "id": loc_by_iszh["id"]},
+                    )
+                    occupied_injs.pop(loc_by_iszh["inj_number"], None)
+                    occupied_injs[a["inj_number"]] = loc_by_iszh["id"]
+                else:
+                    # Новый inj_number уже занят другой записью — оставляем старый inj_number, чтобы не упасть
+                    a["inj_number"] = loc_by_iszh["inj_number"]
+
             rfid = a["rfid_chip"]
             if rfid:
                 if (rfid in existing_rfids and existing_rfids[rfid] != a["inj_number"]) or rfid in seen_rfids:
@@ -140,7 +174,7 @@ def run_sync() -> dict:
                     seen_rfids.add(rfid)
 
             rows.append({
-                "iszh_id": s(a["id"]), "inj_number": a["inj_number"], "rfid_chip": rfid,
+                "iszh_id": iszh_str, "inj_number": a["inj_number"], "rfid_chip": rfid,
                 "species_id": a["species_id"], "breed_id": a["breed_id"], "gender": a["gender"],
                 "birth_date": a["birth_date"], "color_suit": a["color_suit"],
                 "owner_id": user_map.get(s(a["owner_id"])), "kato_code": a["kato_code"],
