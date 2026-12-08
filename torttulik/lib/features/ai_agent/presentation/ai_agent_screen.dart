@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/auth/auth_store.dart';
 import '../../../core/network/api_client.dart';
@@ -184,13 +185,21 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
               ),
               const SizedBox(height: 8),
               _MenuTile(
-                icon: Icons.add_comment_outlined,
+                icon: const Icon(
+                  Icons.add_comment_outlined,
+                  size: 22,
+                  color: AppColors.green700,
+                ),
                 label: 'Новый диалог',
                 onTap: () => Navigator.of(ctx).pop('new'),
               ),
               const Divider(height: 1, color: AppColors.neutral200),
               _MenuTile(
-                icon: Icons.history,
+                icon: const AppIcon(
+                  AppIcons.dialog,
+                  size: 20,
+                  color: AppColors.green700,
+                ),
                 label: 'История диалогов',
                 onTap: () => Navigator.of(ctx).pop('history'),
               ),
@@ -317,12 +326,19 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
 
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 30, 20, 8),
       child: Column(
         children: [
           Row(
             children: [
-              _RoundButton(icon: Icons.menu_rounded, onTap: _openMenu),
+              _RoundButton(
+                icon: const Icon(
+                  Icons.menu_rounded,
+                  size: 22,
+                  color: AppColors.green800,
+                ),
+                onTap: _openMenu,
+              ),
               const Expanded(
                 child: Text(
                   'ИИ-агент',
@@ -335,7 +351,14 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
                   ),
                 ),
               ),
-              _RoundButton(icon: Icons.history, onTap: _openHistory),
+              _RoundButton(
+                icon: const AppIcon(
+                  AppIcons.dialog,
+                  size: 20,
+                  color: AppColors.green800,
+                ),
+                onTap: _openHistory,
+              ),
             ],
           ),
           const SizedBox(height: 6),
@@ -395,7 +418,7 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
 class _RoundButton extends StatelessWidget {
   const _RoundButton({required this.icon, required this.onTap});
 
-  final IconData icon;
+  final Widget icon; // готовая иконка: AppIcon(...) или Icon(...)
   final VoidCallback onTap;
 
   @override
@@ -416,7 +439,7 @@ class _RoundButton extends StatelessWidget {
             ),
           ],
         ),
-        child: Icon(icon, size: 22, color: AppColors.green800),
+        child: Center(child: icon),
       ),
     );
   }
@@ -429,7 +452,7 @@ class _MenuTile extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final Widget icon; // готовая иконка: AppIcon(...) или Icon(...)
   final String label;
   final VoidCallback onTap;
 
@@ -449,7 +472,7 @@ class _MenuTile extends StatelessWidget {
                 color: AppColors.green100,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, size: 22, color: AppColors.green700),
+              child: Center(child: icon),
             ),
             const SizedBox(width: 12),
             Expanded(

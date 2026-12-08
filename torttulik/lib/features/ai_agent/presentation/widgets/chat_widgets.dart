@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/svg.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/chat_models.dart';
@@ -19,8 +21,8 @@ class ChatWelcome extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 84,
-            height: 84,
+            width: 100,
+            height: 100,
             decoration: BoxDecoration(
               color: AppColors.green900,
               borderRadius: BorderRadius.circular(20),
@@ -32,7 +34,14 @@ class ChatWelcome extends StatelessWidget {
                 ),
               ],
             ),
-            child: const Icon(Icons.spa, size: 46, color: Colors.white),
+            child: Center(
+              child: SvgPicture.asset(
+                'assets/images/logo.svg',
+                width: 60,
+                height: 60,
+                fit: BoxFit.contain,
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           Text.rich(
@@ -163,19 +172,15 @@ class AssistantMessage extends StatelessWidget {
         const SizedBox(height: 10),
         Row(
           children: [
-            _IconAction(icon: Icons.copy_outlined, onTap: onCopy),
-            _IconAction(icon: Icons.ios_share_outlined, onTap: onShare),
+            _IconAction(icon: AppIcons.copy, onTap: onCopy),
+            _IconAction(icon: AppIcons.share, onTap: onShare),
             _IconAction(
-              icon: message.feedback == 1
-                  ? Icons.thumb_up
-                  : Icons.thumb_up_outlined,
+              icon: AppIcons.like,
               active: message.feedback == 1,
               onTap: () => onFeedback(1),
             ),
             _IconAction(
-              icon: message.feedback == -1
-                  ? Icons.thumb_down
-                  : Icons.thumb_down_outlined,
+              icon: AppIcons.dislike,
               active: message.feedback == -1,
               onTap: () => onFeedback(-1),
             ),
@@ -193,7 +198,7 @@ class _IconAction extends StatelessWidget {
     this.active = false,
   });
 
-  final IconData icon;
+  final String icon;
   final VoidCallback onTap;
   final bool active;
 
@@ -204,7 +209,7 @@ class _IconAction extends StatelessWidget {
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.only(right: 14, top: 2, bottom: 2),
-        child: Icon(
+        child: AppIcon(
           icon,
           size: 19,
           color: active ? AppColors.green700 : AppColors.neutral400,
@@ -531,8 +536,8 @@ class ChatInputBar extends StatelessWidget {
             child: const SizedBox(
               width: 40,
               height: 44,
-              child: Icon(
-                Icons.attach_file,
+              child: AppIcon(
+                AppIcons.paperclip,
                 size: 22,
                 color: AppColors.neutral400,
               ),

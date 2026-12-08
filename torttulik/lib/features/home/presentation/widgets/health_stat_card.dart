@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/app_icon.dart';
 
-/// Маленькая карточка со статусом: «В порядке» / «Нужен осмотр».
 class HealthStatCard extends StatelessWidget {
   const HealthStatCard({
     super.key,
@@ -15,9 +15,9 @@ class HealthStatCard extends StatelessWidget {
 
   final int value;
   final String label;
-  final IconData icon;
+  final String icon;
   final Color valueColor;
-  final bool tinted; // true — светло-зелёный фон, false — белый
+  final bool tinted;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +50,7 @@ class HealthStatCard extends StatelessWidget {
                   color: valueColor,
                 ),
               ),
-              Icon(icon, size: 24, color: valueColor),
+              AppIcon(icon, size: 20, color: valueColor),
             ],
           ),
           const SizedBox(height: 14),

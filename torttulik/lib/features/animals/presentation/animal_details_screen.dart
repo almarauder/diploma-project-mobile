@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -206,8 +207,8 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
                   color: AppColors.neutral100,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
-                  Icons.edit_outlined,
+                child: const AppIcon(
+                  AppIcons.edit,
                   size: 20,
                   color: AppColors.neutral600,
                 ),
@@ -367,7 +368,11 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
                 Expanded(
                   child: _SoftButton(
                     label: 'Редактировать',
-                    icon: Icons.edit_outlined,
+                    icon: const AppIcon(
+                      AppIcons.edit,
+                      size: 20,
+                      color: AppColors.green700,
+                    ),
                     filled: true,
                     onTap: _edit,
                   ),
@@ -376,7 +381,11 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
                 Expanded(
                   child: _SoftButton(
                     label: 'Экспорт',
-                    icon: Icons.file_download_outlined,
+                    icon: const AppIcon(
+                      AppIcons.export,
+                      size: 20,
+                      color: AppColors.green700,
+                    ),
                     filled: false,
                     onTap: () => _snack(
                       'Экспорт появится позже.',
@@ -626,22 +635,34 @@ class _PassportCard extends StatelessWidget {
 
     final rows = [
       _InfoRow(
-        icon: Icons.pets_outlined,
+        icon: const AppIcon(
+          AppIcons.livestock,
+          size: 20,
+          color: AppColors.green700,
+        ),
         label: 'Вид и пол',
         value: kindAndSex,
       ),
       _InfoRow(
-        icon: Icons.balance_outlined,
+        icon: const AppIcon(
+          AppIcons.weight,
+          size: 20,
+          color: AppColors.green700,
+        ),
         label: 'Порода · возраст',
         value: '${d.breed} · ${d.ageText}',
       ),
       _InfoRow(
-        icon: Icons.layers_outlined,
+        icon: const AppIcon(
+          AppIcons.land_plot,
+          size: 20,
+          color: AppColors.green700,
+        ),
         label: 'Хозяйство',
         value: d.farmLine,
       ),
       _InfoRow(
-        icon: Icons.sell_outlined,
+        icon: const AppIcon(AppIcons.tag, size: 20, color: AppColors.green700),
         label: 'Бирка',
         value: d.passportNumber,
       ),
@@ -680,7 +701,7 @@ class _InfoRow extends StatelessWidget {
     required this.value,
   });
 
-  final IconData icon;
+  final Widget icon;
   final String label;
   final String value;
 
@@ -697,7 +718,7 @@ class _InfoRow extends StatelessWidget {
               color: AppColors.green100,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Icon(icon, size: 20, color: AppColors.green700),
+            child: Center(child: icon),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -864,19 +885,19 @@ class _HealthStatusCard extends StatelessWidget {
         'В порядке',
         AppColors.successText,
         AppColors.successBg,
-        Icons.verified_user_outlined,
+        AppIcons.security,
       ),
       AnimalStatus.sick => (
         'Болен',
         AppColors.errorText,
         AppColors.errorBg,
-        Icons.health_and_safety_outlined,
+        AppIcons.heart_pulse,
       ),
       AnimalStatus.needsVaccination => (
         'Нужна вакцинация',
         AppColors.warningText,
         AppColors.warningBg,
-        Icons.vaccines_outlined,
+        AppIcons.vaccine,
       ),
     };
     final l = last;
@@ -897,7 +918,13 @@ class _HealthStatusCard extends StatelessWidget {
               color: bg,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(icon, size: 22, color: fg),
+            child: const Center(
+              child: AppIcon(
+                AppIcons.vaccine,
+                size: 22,
+                color: AppColors.green800,
+              ),
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -1210,7 +1237,7 @@ class _SoftButton extends StatelessWidget {
   });
 
   final String label;
-  final IconData icon;
+  final Widget icon; // готовая иконка: AppIcon(...) или Icon(...)
   final bool filled; // true — светло-зелёная, false — белая
   final VoidCallback onTap;
 
@@ -1231,7 +1258,7 @@ class _SoftButton extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, size: 20, color: AppColors.green700),
+            icon,
             const SizedBox(width: 8),
             Text(
               label,

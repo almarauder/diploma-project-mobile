@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
@@ -68,7 +69,7 @@ class FarmSummaryCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.landscape_outlined, size: 24, color: soft),
+              AppIcon(AppIcons.land_plot, size: 22, color: Color(0xFFB8D8B1)),
             ],
           ),
           const SizedBox(height: 18),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/auth/auth_store.dart';
 import '../../../core/network/api_client.dart';
@@ -194,8 +195,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.cloud_off_outlined,
+              const AppIcon(
+                AppIcons.sync_off,
                 size: 40,
                 color: AppColors.neutral400,
               ),

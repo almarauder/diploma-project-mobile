@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -252,7 +253,11 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  const Icon(Icons.tune, size: 22, color: AppColors.green700),
+                  const AppIcon(
+                    AppIcons.filter,
+                    size: 18,
+                    color: AppColors.green700,
+                  ),
                   if (!_filters.isEmpty)
                     Positioned(
                       top: 9,
@@ -310,8 +315,8 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_off_outlined,
+            const AppIcon(
+              AppIcons.sync_off,
               size: 40,
               color: AppColors.neutral400,
             ),

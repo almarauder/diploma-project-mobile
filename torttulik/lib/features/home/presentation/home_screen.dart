@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/auth/auth_store.dart';
 import '../../../core/network/api_client.dart';
@@ -177,8 +178,8 @@ class _HomeScreenState extends State<HomeScreen> {
         Center(
           child: Column(
             children: [
-              const Icon(
-                Icons.cloud_off_outlined,
+              const AppIcon(
+                AppIcons.sync_off,
                 size: 40,
                 color: AppColors.neutral400,
               ),
@@ -227,17 +228,19 @@ class _HomeScreenState extends State<HomeScreen> {
             child: HealthStatCard(
               value: d.healthy,
               label: 'В порядке',
-              icon: Icons.monitor_heart_outlined,
+              icon: AppIcons.heart_pulse,
               valueColor: AppColors.successText,
               tinted: true,
             ),
           ),
+
           const SizedBox(width: 12),
+
           Expanded(
             child: HealthStatCard(
               value: d.needCheck,
               label: 'Нужен осмотр',
-              icon: Icons.medical_services_outlined,
+              icon: AppIcons.stethoscope,
               valueColor: AppColors.warningText,
             ),
           ),
@@ -280,11 +283,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_done_outlined,
-              size: 14,
-              color: AppColors.neutral400,
-            ),
+            const AppIcon(AppIcons.sync, size: 14, color: AppColors.neutral400),
             const SizedBox(width: 6),
             Text(
               'Данные синхронизированы · сегодня, $hh:$mm',

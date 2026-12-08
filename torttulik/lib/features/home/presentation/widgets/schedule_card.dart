@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/home_data.dart';
@@ -56,13 +57,18 @@ class ScheduleCard extends StatelessWidget {
   }
 }
 
-IconData _iconFor(String kind) {
+Widget _taskIcon(String kind, Color color) {
   final k = kind.toLowerCase();
-  if (k.contains('vacc')) return Icons.vaccines_outlined;
-  if (k.contains('weigh')) return Icons.monitor_weight_outlined;
-  if (k.contains('inspect')) return Icons.fact_check_outlined;
-  if (k.contains('treat')) return Icons.healing_outlined;
-  return Icons.task_alt_outlined;
+  if (k.contains('inspect'))
+    return AppIcon(AppIcons.stethoscope, size: 22, color: color);
+
+  if (k.contains('vacc'))
+    return AppIcon(AppIcons.vaccine, size: 22, color: color);
+  if (k.contains('weigh'))
+    return Icon(Icons.monitor_weight_outlined, size: 22, color: color);
+  if (k.contains('treat'))
+    return Icon(Icons.healing_outlined, size: 22, color: color);
+  return Icon(Icons.task_alt_outlined, size: 22, color: color);
 }
 
 class _TaskTile extends StatelessWidget {
@@ -89,7 +95,7 @@ class _TaskTile extends StatelessWidget {
               color: bg,
               borderRadius: BorderRadius.circular(14),
             ),
-            child: Icon(_iconFor(task.kind), size: 22, color: fg),
+            child: _taskIcon(task.kind, fg),
           ),
           const SizedBox(width: 12),
           Expanded(

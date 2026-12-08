@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -270,9 +271,9 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: const Icon(
-                      Icons.photo_camera_outlined,
-                      size: 26,
+                    child: const AppIcon(
+                      AppIcons.camera,
+                      size: 20,
                       color: AppColors.green700,
                     ),
                   ),
@@ -333,11 +334,10 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
                   ),
                 ),
                 GestureDetector(
-                  // TODO: сканирование бирки камерой
                   onTap: () => _soon('Сканер бирок появится позже.'),
-                  child: const Icon(
-                    Icons.qr_code_scanner,
-                    size: 22,
+                  child: const AppIcon(
+                    AppIcons.qr_code,
+                    size: 20,
                     color: AppColors.neutral600,
                   ),
                 ),
@@ -446,8 +446,8 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
                                 ),
                               ),
                             ),
-                            const Icon(
-                              Icons.calendar_month_outlined,
+                            const AppIcon(
+                              AppIcons.calendar,
                               size: 20,
                               color: AppColors.green700,
                             ),
@@ -494,8 +494,8 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
                               ),
                             ),
                           ),
-                          const Icon(
-                            Icons.balance_outlined,
+                          const AppIcon(
+                            AppIcons.weight,
                             size: 20,
                             color: AppColors.green700,
                           ),

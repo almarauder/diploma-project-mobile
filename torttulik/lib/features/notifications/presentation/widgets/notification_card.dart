@@ -1,30 +1,37 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_ru.dart';
 import '../../domain/notification_item.dart';
 
-/// Иконка по виду уведомления. Значения `kind` в backend пока не описаны,
-/// поэтому ищем по ключевым словам — список можно дополнять.
-IconData notificationIcon(String kind) {
+Widget notificationIcon(
+  String kind, {
+  required double size,
+  required Color color,
+}) {
   final k = kind.toLowerCase();
-  const rules = <(String, IconData)>[
-    ('sync', Icons.tune),
-    ('vacc', Icons.vaccines_outlined),
-    ('login', Icons.verified_user_outlined),
-    ('security', Icons.verified_user_outlined),
-    ('auth', Icons.verified_user_outlined),
-    ('inspect', Icons.pets_outlined),
-    ('health', Icons.pets_outlined),
-    ('birth', Icons.pets_outlined),
-    ('calv', Icons.pets_outlined),
-    ('animal', Icons.crop_free),
-    ('task', Icons.task_alt_outlined),
-  ];
-  for (final (word, icon) in rules) {
-    if (k.contains(word)) return icon;
+  bool has(List<String> words) => words.any(k.contains);
+
+  if (k.contains('sync')) {
+    return AppIcon(AppIcons.settings, size: size, color: color);
   }
-  return Icons.notifications_none_outlined;
+  if (k.contains('vacc')) {
+    return AppIcon(AppIcons.vaccine, size: size, color: color);
+  }
+  if (has(['login', 'security', 'auth'])) {
+    return AppIcon(AppIcons.security, size: size, color: color);
+  }
+  if (has(['inspect', 'health', 'birth', 'calv'])) {
+    return AppIcon(AppIcons.livestock, size: size, color: color);
+  }
+  if (k.contains('animal')) {
+    return AppIcon(AppIcons.livestock, size: size, color: color);
+  }
+  if (k.contains('task')) {
+    return Icon(Icons.task_alt_outlined, size: size, color: color);
+  }
+  return Icon(Icons.notifications_none_outlined, size: size, color: color);
 }
 
 DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -80,9 +87,9 @@ class NotificationCard extends StatelessWidget {
             children: [
               Align(
                 alignment: Alignment.center,
-                child: Icon(
-                  notificationIcon(item.kind),
-                  size: 26,
+                child: notificationIcon(
+                  item.kind,
+                  size: 24,
                   color: AppColors.green700,
                 ),
               ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -320,7 +321,14 @@ class _TasksScreenState extends State<TasksScreen> {
             ),
             const SizedBox(width: 8),
           ],
-          _SquareButton(icon: Icons.calendar_month_outlined, onTap: _pickDate),
+          _SquareButton(
+            icon: AppIcon(
+              AppIcons.calendar,
+              size: 20,
+              color: AppColors.green700,
+            ),
+            onTap: _pickDate,
+          ),
         ],
       ),
     );
@@ -350,7 +358,7 @@ class _TasksScreenState extends State<TasksScreen> {
         Padding(
           padding: const EdgeInsets.only(right: 20),
           child: _SquareButton(
-            icon: Icons.tune,
+            icon: AppIcon(AppIcons.filter, size: 20, color: AppColors.green700),
             onTap: _resetFilters,
           ), // сброс всех фильтров
         ),
@@ -370,8 +378,8 @@ class _TasksScreenState extends State<TasksScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_off_outlined,
+            const AppIcon(
+              AppIcons.sync_off,
               size: 40,
               color: AppColors.neutral400,
             ),
@@ -445,7 +453,7 @@ class _TasksScreenState extends State<TasksScreen> {
 class _SquareButton extends StatelessWidget {
   const _SquareButton({required this.icon, required this.onTap});
 
-  final IconData icon;
+  final Widget icon;
   final VoidCallback onTap;
 
   @override
@@ -456,7 +464,7 @@ class _SquareButton extends StatelessWidget {
         width: 40,
         height: 40,
         alignment: Alignment.center,
-        child: Icon(icon, size: 24, color: AppColors.green700),
+        child: icon,
       ),
     );
   }

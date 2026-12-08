@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_ru.dart';
@@ -6,13 +7,27 @@ import '../../domain/task_item.dart';
 
 const _yellow = Color(0xFFE0B21E);
 
-IconData _iconFor(TaskKind kind) => switch (kind) {
-  TaskKind.vaccination => Icons.vaccines_outlined,
-  TaskKind.inspection => Icons.crop_free,
-  TaskKind.weighing => Icons.monitor_weight_outlined,
-  TaskKind.treatment => Icons.healing_outlined,
-  TaskKind.other => Icons.assignment_outlined,
-};
+Widget _kindIcon(TaskKind kind, {required double size, required Color color}) {
+  return switch (kind) {
+    TaskKind.inspection => AppIcon(
+      AppIcons.stethoscope,
+      size: size,
+      color: color,
+    ),
+    TaskKind.vaccination => AppIcon(AppIcons.vaccine, size: size, color: color),
+    TaskKind.weighing => Icon(
+      Icons.monitor_weight_outlined,
+      size: size,
+      color: color,
+    ),
+    TaskKind.treatment => Icon(
+      Icons.healing_outlined,
+      size: size,
+      color: color,
+    ),
+    TaskKind.other => AppIcon(AppIcons.clipboard, size: size, color: color),
+  };
+}
 
 String _hhmm(DateTime d) =>
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
@@ -113,7 +128,7 @@ class TaskCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Icon(_iconFor(task.kind), size: 26, color: AppColors.neutral900),
+          _kindIcon(task.kind, size: 26, color: AppColors.neutral900),
           const SizedBox(width: 14),
           Expanded(
             child: Column(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -249,14 +250,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     ),
                   ),
                   GestureDetector(
-                    onTap: () =>
-                        setState(() => _filter = _Filter.all), // сброс фильтра
+                    onTap: () => setState(() => _filter = _Filter.all),
                     child: const SizedBox(
                       width: 40,
                       height: 40,
-                      child: Icon(
-                        Icons.tune,
-                        size: 24,
+                      child: AppIcon(
+                        AppIcons.filter,
+                        size: 20,
                         color: AppColors.green700,
                       ),
                     ),
@@ -306,8 +306,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
-              Icons.cloud_off_outlined,
+            const AppIcon(
+              AppIcons.sync_off,
               size: 40,
               color: AppColors.neutral400,
             ),

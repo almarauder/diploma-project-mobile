@@ -73,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     'СОЗДАНО В KZ',
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       letterSpacing: 0.5,
                       color: AppColors.primary,
                     ),

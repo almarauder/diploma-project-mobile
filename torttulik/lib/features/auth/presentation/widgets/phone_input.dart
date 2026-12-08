@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/phone_formatter.dart';
@@ -55,7 +56,7 @@ class PhoneInput extends StatelessWidget {
               ),
             ),
           ),
-          const Icon(Icons.phone_outlined, size: 20, color: AppColors.primary),
+          const AppIcon(AppIcons.phone, size: 20, color: AppColors.primary),
         ],
       ),
     );

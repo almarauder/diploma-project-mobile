@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 
@@ -47,9 +48,9 @@ class AnimalSearchField extends StatelessWidget {
           ),
           IconButton(
             onPressed: onScanTap,
-            icon: const Icon(
-              Icons.qr_code_scanner,
-              size: 22,
+            icon: const AppIcon(
+              AppIcons.qr_code,
+              size: 20,
               color: AppColors.primary,
             ),
           ),
