@@ -1,0 +1,475 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/auth/auth_store.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/theme/app_colors.dart';
+import '../data/chat_repository.dart';
+import '../domain/chat_format.dart';
+import '../domain/chat_models.dart';
+import 'widgets/chat_widgets.dart';
+import 'widgets/conversations_sheet.dart';
+
+class AiAgentScreen extends StatefulWidget {
+  const AiAgentScreen({super.key});
+
+  @override
+  State<AiAgentScreen> createState() => _AiAgentScreenState();
+}
+
+class _AiAgentScreenState extends State<AiAgentScreen> {
+  final _repo = ChatRepository();
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+
+  final List<ChatMessage> _messages = [];
+  int? _conversationId;
+  bool _sending = false;
+  bool _loadingHistory = false;
+
+  /// Растёт при «Новом диалоге» / открытии истории: запоздавший ответ от старого диалога игнорируется.
+  int _epoch = 0;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // ───────────────────────── Действия ─────────────────────────
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _scrollDown() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  Future<void> _send([String? retryText]) async {
+    final text = (retryText ?? _input.text).trim();
+    if (text.isEmpty || _sending) return;
+
+    final epoch = _epoch;
+    final userMessage = ChatMessage(role: ChatRole.user, text: text);
+
+    setState(() {
+      _messages.add(userMessage);
+      _sending = true;
+      if (retryText == null) _input.clear();
+    });
+    _scrollDown();
+
+    try {
+      final r = await _repo.send(conversationId: _conversationId, text: text);
+      if (!mounted || epoch != _epoch) return;
+      setState(() {
+        _conversationId = r.conversationId;
+        _messages.add(
+          ChatMessage(
+            role: ChatRole.assistant,
+            text: r.reply,
+            actions: r.actions,
+          ),
+        );
+      });
+    } on ApiException catch (e) {
+      if (mounted && epoch == _epoch)
+        setState(() => _fail(userMessage, e.message));
+    } catch (_) {
+      if (mounted && epoch == _epoch)
+        setState(() => _fail(userMessage, 'Не удалось отправить'));
+    } finally {
+      if (mounted && epoch == _epoch) setState(() => _sending = false);
+      if (mounted) _scrollDown();
+    }
+  }
+
+  void _fail(ChatMessage m, String error) {
+    m.failed = true;
+    m.error = error;
+  }
+
+  void _retry(ChatMessage m) {
+    if (_sending) return;
+    setState(() => _messages.remove(m));
+    _send(m.text);
+  }
+
+  void _newDialog() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _epoch++;
+      _messages.clear();
+      _conversationId = null;
+      _sending = false;
+      _loadingHistory = false;
+    });
+  }
+
+  Future<void> _resolveAction(PendingAction a, bool confirm) async {
+    setState(() {
+      a.state = ActionState.working;
+      a.error = null;
+    });
+    try {
+      if (confirm) {
+        await _repo.confirm(a.id);
+      } else {
+        await _repo.cancel(a.id);
+      }
+      if (mounted)
+        setState(
+          () => a.state = confirm ? ActionState.done : ActionState.cancelled,
+        );
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          a.state = ActionState.pending;
+          a.error = e.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          a.state = ActionState.pending;
+          a.error = 'Не удалось выполнить. Попробуйте ещё раз.';
+        });
+      }
+    }
+  }
+
+  Future<void> _copy(ChatMessage m) async {
+    await Clipboard.setData(ClipboardData(text: m.text));
+    _snack('Ответ скопирован');
+  }
+
+  void _feedback(ChatMessage m, int value) {
+    // TODO: отправлять оценку на сервер, когда появится эндпоинт
+    setState(() => m.feedback = m.feedback == value ? 0 : value);
+  }
+
+  // ───────────────────────── Меню и история ─────────────────────────
+
+  Future<void> _openMenu() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.neutral0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 30, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'ИИ-агент',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.green800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              _MenuTile(
+                icon: Icons.add_comment_outlined,
+                label: 'Новый диалог',
+                onTap: () => Navigator.of(ctx).pop('new'),
+              ),
+              const Divider(height: 1, color: AppColors.neutral200),
+              _MenuTile(
+                icon: Icons.history,
+                label: 'История диалогов',
+                onTap: () => Navigator.of(ctx).pop('history'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'new') _newDialog();
+    if (choice == 'history') _openHistory();
+  }
+
+  Future<void> _openHistory() async {
+    final picked = await showModalBottomSheet<ConversationInfo>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.neutral0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (_) =>
+          ConversationsSheet(repo: _repo, currentId: _conversationId),
+    );
+    if (picked == null || !mounted || picked.id == _conversationId) return;
+    await _openConversation(picked);
+  }
+
+  Future<void> _openConversation(ConversationInfo c) async {
+    final epoch = ++_epoch;
+    setState(() {
+      _loadingHistory = true;
+      _sending = false;
+      _messages.clear();
+      _conversationId = c.id;
+    });
+
+    try {
+      final list = await _repo.messages(c.id);
+      if (!mounted || epoch != _epoch) return;
+      setState(() => _messages.addAll(list));
+      // сразу к последним сообщениям, без анимации
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients)
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
+    } on ApiException catch (e) {
+      if (mounted && epoch == _epoch) {
+        setState(() => _conversationId = null);
+        _snack(e.message);
+      }
+    } catch (_) {
+      if (mounted && epoch == _epoch) {
+        setState(() => _conversationId = null);
+        _snack('Не удалось загрузить диалог.');
+      }
+    } finally {
+      if (mounted && epoch == _epoch) setState(() => _loadingHistory = false);
+    }
+  }
+
+  // ───────────────────────── Экран ─────────────────────────
+
+  String get _firstName {
+    final full = (AuthStore.instance.userName ?? '').trim();
+    if (full.isEmpty) return 'Пользователь';
+    final parts = full.split(RegExp(r'\s+'));
+    // «Фамилия Имя Отчество» → имя; если слово одно — оно
+    return parts.length >= 2 ? parts[1] : parts[0];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.green100, AppColors.neutral50],
+        ),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          // если клавиатура не учтена оболочкой — поднимаем поле ввода сами
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom,
+          ),
+          child: Column(
+            children: [
+              _buildHeader(),
+              Expanded(child: _buildContent()),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: ChatInputBar(
+                  controller: _input,
+                  canSend: _input.text.trim().isNotEmpty,
+                  sending: _sending,
+                  onChanged: (_) => setState(() {}),
+                  onSend: _send,
+                  onAttach: () => _snack(
+                    'Прикрепление файлов появится позже.',
+                  ), // TODO: вложения
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 10, 16, 12),
+                child: Text(
+                  'Советы ИИ не заменяют осмотр ветеринара',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.neutral400,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              _RoundButton(icon: Icons.menu_rounded, onTap: _openMenu),
+              const Expanded(
+                child: Text(
+                  'ИИ-агент',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.green900,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+              ),
+              _RoundButton(icon: Icons.history, onTap: _openHistory),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            todayHeader(),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: AppColors.neutral900,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContent() {
+    if (_loadingHistory) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      );
+    }
+
+    if (_messages.isEmpty && !_sending) {
+      return ChatWelcome(userName: _firstName);
+    }
+
+    final count = _messages.length + (_sending ? 1 : 0);
+
+    return ListView.separated(
+      controller: _scroll,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      itemCount: count,
+      separatorBuilder: (_, __) => const SizedBox(height: 20),
+      itemBuilder: (_, i) {
+        if (i == _messages.length) return const ThinkingRow();
+
+        final m = _messages[i];
+        if (m.role == ChatRole.user) {
+          return UserBubble(message: m, onRetry: () => _retry(m));
+        }
+        return AssistantMessage(
+          message: m,
+          onCopy: () => _copy(m),
+          onShare: () => _snack(
+            'Отправка ответа появится позже.',
+          ), // TODO: поделиться ответом
+          onFeedback: (v) => _feedback(m, v),
+          onAction: _resolveAction,
+        );
+      },
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: BoxDecoration(
+          color: AppColors.neutral0,
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.green900.withAlpha(20),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Icon(icon, size: 22, color: AppColors.green800),
+      ),
+    );
+  }
+}
+
+class _MenuTile extends StatelessWidget {
+  const _MenuTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: AppColors.green100,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, size: 22, color: AppColors.green700),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.neutral900,
+                ),
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right,
+              size: 22,
+              color: AppColors.neutral400,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

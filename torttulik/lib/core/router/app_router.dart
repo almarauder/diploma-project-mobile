@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../../features/ai_agent/presentation/ai_agent_screen.dart';
 import '../../features/animals/domain/animal_filters.dart';
 import '../../features/animals/presentation/animal_details_screen.dart';
 import '../../features/animals/presentation/animal_filters_screen.dart';
@@ -16,7 +17,6 @@ import '../../features/tasks/presentation/task_form_screen.dart';
 import '../../features/tasks/presentation/tasks_screen.dart';
 import '../auth/auth_store.dart';
 import '../navigation/main_shell.dart';
-import '../widgets/placeholder_screen.dart';
 
 final appRouter = GoRouter(
   initialLocation: '/login',
@@ -131,7 +131,7 @@ final appRouter = GoRouter(
           routes: [
             GoRoute(
               path: '/ai-agent',
-              builder: (_, __) => const PlaceholderScreen(title: 'ИИ-агент'),
+              builder: (_, __) => const AiAgentScreen(),
             ),
           ],
         ),
