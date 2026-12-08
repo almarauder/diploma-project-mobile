@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import create_engine, func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 
 from app import models
 from app.config import settings
@@ -28,6 +29,8 @@ def phone_key(value) -> str:
 def upsert(db, model, rows: list[dict], conflict: list[str], update: list[str],
            keep=(), soft=()) -> int:
     """update: перезаписать; keep: оставить наше, если уже заполнено; soft: взять новое, только если оно не пустое."""
+    if not rows:
+        return 0
     table = model.__table__
     for i in range(0, len(rows), 1000):
         stmt = pg_insert(table).values(rows[i:i + 1000])
@@ -69,30 +72,49 @@ def run_sync() -> dict:
         stats["breeds"] = upsert(db, models.Breed, breeds, ["id"], ["species_id", "name_ru"])
 
         # 3. Владельцы → users.
-        # Телефон, подтверждённый по SMS, НЕ перезаписываем. Если у нас уже есть человек с таким ИИНом,
-        # не связанный с ИСЖ, и телефоны не совпадают (или в ИСЖ телефона нет), это конфликт: пропускаем,
-        # иначе можно было бы занять чужого владельца заранее.
         owners = read(src, "SELECT id, iin_bin, full_name, phone, kato_code FROM iszh.owners")
-        local = {r["iin_bin"]: r for r in db.execute(
-            text("SELECT id, iin_bin, phone, iszh_id FROM users")).mappings()}
+        existing_users = list(db.execute(
+            text("SELECT id, iin_bin, phone, iszh_id FROM users")).mappings())
+        local_by_iin = {r["iin_bin"]: r for r in existing_users if r["iin_bin"]}
+        local_by_phone = {phone_key(r["phone"]): r for r in existing_users if phone_key(r["phone"])}
+        seen_phones = set()
+
         rows, conflicts = [], 0
         for o in owners:
-            loc = local.get(o["iin_bin"])
+            if not o["iin_bin"]:
+                continue
+            loc = local_by_iin.get(o["iin_bin"])
             if (loc and loc["iszh_id"] is None and loc["phone"]
                     and (not o["phone"] or phone_key(loc["phone"]) != phone_key(o["phone"]))):
                 conflicts += 1
                 print(f"Конфликт личности: пользователь {loc['id']} не совпадает с владельцем из ИСЖ")
                 continue
-            rows.append({"iszh_id": s(o["id"]), "iin_bin": o["iin_bin"], "full_name": o["full_name"],
-                         "phone": o["phone"], "kato_code": o["kato_code"], "role": "owner",
-                         "iin_verified": True})
+
+            # Проверяем, не занят ли этот телефон другим пользователем с иным ИИН
+            pkey = phone_key(o["phone"])
+            phone_val = o["phone"]
+            if pkey:
+                owner_by_phone = local_by_phone.get(pkey)
+                if (owner_by_phone and owner_by_phone["iin_bin"] != o["iin_bin"]) or pkey in seen_phones:
+                    phone_val = None
+                else:
+                    seen_phones.add(pkey)
+
+            rows.append({
+                "iszh_id": s(o["id"]),
+                "iin_bin": o["iin_bin"],
+                "full_name": o["full_name"],
+                "phone": phone_val,
+                "kato_code": o["kato_code"],
+                "role": "owner",
+                "iin_verified": True,
+            })
         stats["users"] = upsert(db, models.User, rows, ["iin_bin"],
                                 ["iszh_id", "full_name", "kato_code", "iin_verified"], keep=["phone"])
         stats["user_conflicts"] = conflicts
         user_map = id_map(db, "users")
 
-        # 4. Животные. Ключ — номер ИНЖ. Наши поля (name, photo_url, tag_number, farm_id, pen_id,
-        # health_status, notes) не трогаем. Владельца обновляем, только если он определён.
+        # 4. Животные. Ключ — номер ИНЖ.
         animals = read(src, """
             SELECT id, inj_number, rfid_chip, species_id, breed_id, gender, birth_date,
                    color_suit, owner_id, kato_code, status, mother_inj, identification_date
@@ -101,15 +123,30 @@ def run_sync() -> dict:
             SELECT DISTINCT a.inj_number FROM animals a
             JOIN iszh_outbox o ON o.entity = 'animal' AND o.entity_id = a.id
             WHERE o.status IN ('pending', 'waiting', 'error')"""))}
-        animals = [a for a in animals if a["inj_number"] not in blocked]
-        rows = [{
-            "iszh_id": s(a["id"]), "inj_number": a["inj_number"], "rfid_chip": a["rfid_chip"],
-            "species_id": a["species_id"], "breed_id": a["breed_id"], "gender": a["gender"],
-            "birth_date": a["birth_date"], "color_suit": a["color_suit"],
-            "owner_id": user_map.get(s(a["owner_id"])), "kato_code": a["kato_code"],
-            "status": a["status"], "mother_inj": a["mother_inj"],
-            "identification_date": a["identification_date"],
-        } for a in animals]
+        animals = [a for a in animals if a["inj_number"] and a["inj_number"] not in blocked]
+
+        existing_rfids = {
+            r[0]: r[1]
+            for r in db.execute(text("SELECT rfid_chip, inj_number FROM animals WHERE rfid_chip IS NOT NULL"))
+        }
+        seen_rfids = set()
+        rows = []
+        for a in animals:
+            rfid = a["rfid_chip"]
+            if rfid:
+                if (rfid in existing_rfids and existing_rfids[rfid] != a["inj_number"]) or rfid in seen_rfids:
+                    rfid = None
+                else:
+                    seen_rfids.add(rfid)
+
+            rows.append({
+                "iszh_id": s(a["id"]), "inj_number": a["inj_number"], "rfid_chip": rfid,
+                "species_id": a["species_id"], "breed_id": a["breed_id"], "gender": a["gender"],
+                "birth_date": a["birth_date"], "color_suit": a["color_suit"],
+                "owner_id": user_map.get(s(a["owner_id"])), "kato_code": a["kato_code"],
+                "status": a["status"], "mother_inj": a["mother_inj"],
+                "identification_date": a["identification_date"],
+            })
         stats["animals"] = upsert(
             db, models.Animal, rows, ["inj_number"],
             [k for k in rows[0] if k not in ("inj_number", "owner_id")] if rows else [],
@@ -168,6 +205,10 @@ def run_sync() -> dict:
                 f"COALESCE(MAX(id), 0) + 1, false) FROM {t}"))
 
         db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        print("sync IntegrityError detail:", str(getattr(e, "orig", e)).splitlines()[0][:300])
+        raise
     except Exception:
         db.rollback()
         raise
@@ -197,7 +238,7 @@ def full_sync() -> dict:
         pushed = push_pending()
         pulled = run_sync()
     except Exception as e:
-        mark_sync(type(e).__name__)      # только тип ошибки: без адресов и текста
+        mark_sync(type(e).__name__)
         raise
     mark_sync()
     return {"push": pushed, "pull": pulled}
