@@ -90,6 +90,7 @@ class AnimalFormRepository {
     double? weightKg,
     int? farmId,
     int? ownerId,
+    int? penId,
   }) async {
     final body = <String, dynamic>{
       'tag_number': tag,
@@ -103,6 +104,7 @@ class AnimalFormRepository {
       'identification_date': _ymd(DateTime.now()),
       if (farmId != null) 'farm_id': farmId,
       if (ownerId != null) 'owner_id': ownerId,
+      if (penId != null) 'pen_id': penId,
       if (_refs?.katoCode != null) 'kato_code': _refs!.katoCode,
     };
 

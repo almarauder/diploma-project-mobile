@@ -33,6 +33,11 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
   DateTime? _birth;
   bool _healthy = true;
 
+  List<_PenOption> _pens = const [];
+  _PenOption? _pen;
+  bool _pensLoading = false;
+  String? _pensError;
+
   bool _saving = false;
   String? _error;
 
@@ -56,6 +61,7 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
         _refs = refs;
         _refsError = null;
       });
+      _loadPens(); // загоны грузим отдельно: без них форму всё равно можно сохранить
     } on ApiException catch (e) {
       if (mounted) setState(() => _refsError = e.message);
     } catch (_) {
@@ -72,6 +78,74 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
       _refsError = null;
     });
     _loadRefs();
+  }
+
+  /// Все загоны, которые отдаёт сервер (так же, как на экране «Загоны и помещения»).
+  Future<void> _loadPens() async {
+    setState(() {
+      _pensLoading = true;
+      _pensError = null;
+    });
+    try {
+      final api = ApiClient.instance;
+
+      List<Map<String, dynamic>> asList(dynamic r) {
+        final raw = r is List
+            ? r
+            : (r is Map && r['items'] is List ? r['items'] as List : const []);
+        return raw
+            .whereType<Map>()
+            .map((e) => e.cast<String, dynamic>())
+            .toList();
+      }
+
+      final results = await Future.wait<dynamic>([
+        api.get('/reference/pens'),
+        api.get('/reference/farms').catchError((_) => <dynamic>[]),
+      ]);
+
+      final farms = asList(results[1]);
+      final farmNames = <String, String>{
+        for (final f in farms)
+          '${f['id']}': (f['name'] as String?)?.trim() ?? '',
+      };
+
+      final list = <_PenOption>[];
+      for (final p in asList(results[0])) {
+        final id = p['id'];
+        if (id is! int) continue;
+        final farmKey = '${p['farm_id']}';
+
+        final name = (p['name'] as String?)?.trim().isNotEmpty == true
+            ? (p['name'] as String).trim()
+            : 'Загон $id';
+        final farmName = farmNames[farmKey];
+        list.add(
+          _PenOption(
+            id,
+            // при нескольких хозяйствах подписываем, где загон
+            farmNames.length > 1 && farmName != null && farmName.isNotEmpty
+                ? '$name · $farmName'
+                : name,
+            p['farm_id'] is int ? p['farm_id'] as int : null,
+          ),
+        );
+      }
+      list.sort((a, b) => a.name.compareTo(b.name));
+
+      if (mounted) {
+        setState(() {
+          _pens = list;
+          if (_pen != null && !list.contains(_pen)) _pen = null;
+        });
+      }
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _pensError = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _pensError = 'Не удалось загрузить загоны.');
+    } finally {
+      if (mounted) setState(() => _pensLoading = false);
+    }
   }
 
   String _formatDate(DateTime d) =>
@@ -116,8 +190,10 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
         birthDate: _birth,
         healthy: _healthy,
         weightKg: weight,
-        farmId: _refs?.farmId,
+        // если выбран загон — животное записывается в то хозяйство, где этот загон
+        farmId: _pen?.farmId ?? _refs?.farmId,
         ownerId: _refs?.ownerId,
+        penId: _pen?.id,
       );
       if (!mounted) return;
       _soon(
@@ -511,6 +587,28 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 16),
+
+          // ── Загон ──
+          GestureDetector(
+            // пока список пуст (ошибка или нет загонов) — нажатие перезагружает его
+            behavior: HitTestBehavior.translucent,
+            onTap: _pens.isEmpty && !_pensLoading ? _loadPens : null,
+            child: _DropdownField<_PenOption>(
+              label: 'Загон',
+              hint: _pensLoading
+                  ? 'Загружаем…'
+                  : _pensError != null
+                  ? 'Не удалось загрузить — нажмите ещё раз'
+                  : _pens.isEmpty
+                  ? 'Нет загонов — нажмите, чтобы обновить'
+                  : 'Выберите загон',
+              value: _pen,
+              items: _pens,
+              labelOf: (p) => p.name,
+              onChanged: (v) => setState(() => _pen = v),
+            ),
+          ),
           const SizedBox(height: 20),
 
           // ── Состояние ──
@@ -562,6 +660,22 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
       ),
     );
   }
+}
+
+/// Загон в выпадающем списке.
+class _PenOption {
+  const _PenOption(this.id, this.name, this.farmId);
+
+  final int id;
+  final String name;
+  final int? farmId;
+
+  // сравнение по id, чтобы выпадающий список не ломался при перезагрузке
+  @override
+  bool operator ==(Object other) => other is _PenOption && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
 }
 
 class _FieldLabel extends StatelessWidget {

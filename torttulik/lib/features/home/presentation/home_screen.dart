@@ -215,11 +215,14 @@ class _HomeScreenState extends State<HomeScreen> {
     final mm = d.syncedAt.minute.toString().padLeft(2, '0');
 
     return [
-      FarmSummaryCard(
-        name: d.farmName,
-        region: d.region ?? '',
-        total: d.total,
-        bySpecies: d.bySpecies,
+      GestureDetector(
+        onTap: () => context.push('/farm'),
+        child: FarmSummaryCard(
+          name: d.farmName,
+          region: d.region ?? '',
+          total: d.total,
+          bySpecies: d.bySpecies,
+        ),
       ),
       const SizedBox(height: 14),
       Row(

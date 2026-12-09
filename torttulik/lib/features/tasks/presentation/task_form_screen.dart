@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -27,13 +28,17 @@ String _repeatLabel(_Repeat r) => switch (r) {
   _Repeat.monthly => 'Каждый месяц',
 };
 
-IconData _kindIcon(TaskKind k) => switch (k) {
-  TaskKind.vaccination => Icons.vaccines_outlined,
-  TaskKind.inspection => Icons.crop_free,
-  TaskKind.weighing => Icons.monitor_weight_outlined,
-  TaskKind.treatment => Icons.healing_outlined,
-  TaskKind.other => Icons.assignment_outlined,
-};
+Widget _kindIcon(TaskKind k) => AppIcon(
+  switch (k) {
+    TaskKind.vaccination => AppIcons.vaccine,
+    TaskKind.inspection => AppIcons.stethoscope,
+    TaskKind.weighing => AppIcons.weight,
+    TaskKind.treatment => AppIcons.heart_pulse,
+    TaskKind.other => AppIcons.clipboard,
+  },
+  size: 18,
+  color: AppColors.green700,
+);
 
 const _allPens = 'Все загоны';
 
@@ -500,7 +505,7 @@ class _PillDropdown<T> extends StatelessWidget {
   final T value;
   final List<T> items;
   final String Function(T) labelOf;
-  final IconData Function(T)? iconOf;
+  final Widget Function(T)? iconOf; // стало
   final ValueChanged<T> onChanged;
 
   @override
@@ -538,11 +543,7 @@ class _PillDropdown<T> extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            Icon(
-                              iconOf!(i),
-                              size: 20,
-                              color: AppColors.green700,
-                            ),
+                            iconOf!(i),
                             const SizedBox(width: 4),
                           ],
                         ),

@@ -1,4 +1,11 @@
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/features/farm/domain/farm_list_item.dart';
+import 'package:torttulik/features/farm/domain/farm_passport.dart';
+import 'package:torttulik/features/farm/presentation/farm_edit_screen.dart';
+import 'package:torttulik/features/farm/presentation/farm_passport_screen.dart';
+import 'package:torttulik/features/farm/presentation/pen_form_screen.dart';
+import 'package:torttulik/features/farm/presentation/pens_screen.dart';
+import 'package:torttulik/features/farm/presentation/places_screen.dart';
 import 'package:torttulik/features/profile/domain/profile_data.dart';
 import 'package:torttulik/features/profile/presentation/edit_profile_screen.dart';
 import 'package:torttulik/features/sync/presentation/sync_screen.dart';
@@ -69,6 +76,27 @@ final appRouter = GoRouter(
     ),
 
     GoRoute(path: '/sync', builder: (_, __) => const SyncScreen()),
+
+    GoRoute(
+      path: '/farm',
+      builder: (_, state) => FarmPassportScreen(farmId: state.extra as int?),
+    ),
+
+    GoRoute(path: '/places', builder: (_, __) => const PlacesScreen()),
+    GoRoute(
+      path: '/farm-edit',
+      builder: (_, state) => FarmEditScreen(farm: state.extra as FarmPassport?),
+    ),
+
+    GoRoute(
+      path: '/farm-pens',
+      builder: (_, state) => PensScreen(farm: state.extra as FarmListItem),
+    ),
+
+    GoRoute(
+      path: '/pen-form',
+      builder: (_, state) => PenFormScreen(args: state.extra as PenFormArgs),
+    ),
 
     // Основное приложение с нижней навигацией (5 вкладок)
     StatefulShellRoute.indexedStack(

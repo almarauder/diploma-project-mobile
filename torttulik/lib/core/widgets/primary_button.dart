@@ -28,9 +28,7 @@ class PrimaryButton extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: radius,
-          gradient: const LinearGradient(
-            colors: [AppColors.green800, AppColors.green600],
-          ),
+          color: AppColors.green600,
           boxShadow: [
             BoxShadow(
               color: AppColors.green900.withAlpha(64),
