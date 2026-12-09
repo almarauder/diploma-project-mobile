@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
-import '../../../core/farm/farm_scope.dart';
+import '../../../core/farm_widgets/farm_scope.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_ru.dart';
@@ -348,13 +349,13 @@ class _FarmPassportScreenState extends State<FarmPassportScreen> {
             child: Container(
               height: 54,
               decoration: BoxDecoration(
-                color: AppColors.green800,
+                color: AppColors.green600,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.edit_outlined, size: 20, color: Colors.white),
+                  AppIcon(AppIcons.edit, size: 18, color: Colors.white),
                   SizedBox(width: 10),
                   Text(
                     'Редактировать сведения',
