@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:torttulik/core/sync/sync_queue.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
+import 'package:torttulik/features/animals/data/animal_pdf.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -37,6 +38,8 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
   bool _loading = true;
   String? _error;
   _Section _section = _Section.passport;
+
+  bool _exporting = false;
 
   @override
   void initState() {
@@ -89,6 +92,24 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
 
   void _edit() =>
       _snack('Редактирование появится позже.'); // TODO: PATCH /animals/{id}
+
+  Future<void> _export() async {
+    final d = _data;
+    if (d == null || _exporting) return;
+    setState(() => _exporting = true);
+    try {
+      await AnimalPdf.share(
+        d,
+      ); // откроется окно «Поделиться / Сохранить / Печать»
+    } catch (e, st) {
+      debugPrint(
+        'PDF export error: $e\n$st',
+      ); // полный текст появится в консоли
+      _snack('Не удалось создать PDF: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
 
   Future<void> _addHealthRecord() async {
     final before =
@@ -394,15 +415,22 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
                 Expanded(
                   child: _SoftButton(
                     label: 'Экспорт',
-                    icon: const AppIcon(
-                      AppIcons.export,
-                      size: 20,
-                      color: AppColors.green700,
-                    ),
+                    icon: _exporting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: AppColors.green700,
+                            ),
+                          )
+                        : const AppIcon(
+                            AppIcons.export,
+                            size: 20,
+                            color: AppColors.green700,
+                          ),
                     filled: false,
-                    onTap: () => _snack(
-                      'Экспорт появится позже.',
-                    ), // TODO: экспорт карточки в PDF
+                    onTap: _export,
                   ),
                 ),
               ],
