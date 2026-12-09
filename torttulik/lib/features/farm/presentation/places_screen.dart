@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/farm/farm_scope.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_icon.dart';
@@ -57,6 +58,7 @@ class _PlacesScreenState extends State<PlacesScreen> {
   Future<void> _open(FarmListItem f) async {
     await context.push('/farm-pens', extra: f); // загоны и помещения хозяйства
     if (mounted) _load(); // число загонов могло измениться
+    FarmScope.instance.load(force: true);
   }
 
   Future<void> _create() async {
@@ -87,7 +89,7 @@ class _PlacesScreenState extends State<PlacesScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 30, 20, 8),
+                padding: const EdgeInsets.fromLTRB(8, 20, 20, 8),
                 child: Row(
                   children: [
                     IconButton(
@@ -257,7 +259,7 @@ class _FarmTile extends StatelessWidget {
             const AppIcon(
               AppIcons.land_plot,
               size: 28,
-              color: AppColors.green600,
+              color: AppColors.green700,
             ),
             const SizedBox(width: 14),
             Expanded(

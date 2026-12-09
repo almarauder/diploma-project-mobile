@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:torttulik/core/widgets/app_icon.dart';
 
+import '../../../core/farm/farm_scope.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_ru.dart';
@@ -37,7 +37,9 @@ class _FarmPassportScreenState extends State<FarmPassportScreen> {
 
   Future<void> _load() async {
     try {
-      final d = await _repo.load(farmId: widget.farmId);
+      final d = await _repo.load(
+        farmId: widget.farmId ?? FarmScope.instance.selectedId,
+      );
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -83,6 +85,9 @@ class _FarmPassportScreenState extends State<FarmPassportScreen> {
     } else if (r == FarmEditResult.saved) {
       _load(); // подтянуть новые данные
     }
+    FarmScope.instance.load(
+      force: true,
+    ); // карусель на главной должна увидеть изменения
   }
 
   Future<void> _openPlaces() async {
@@ -343,13 +348,13 @@ class _FarmPassportScreenState extends State<FarmPassportScreen> {
             child: Container(
               height: 54,
               decoration: BoxDecoration(
-                color: AppColors.green600,
+                color: AppColors.green800,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  AppIcon(AppIcons.edit, size: 18, color: Colors.white),
+                  Icon(Icons.edit_outlined, size: 20, color: Colors.white),
                   SizedBox(width: 10),
                   Text(
                     'Редактировать сведения',

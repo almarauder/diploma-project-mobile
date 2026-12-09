@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/farm/farm_scope.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
+import 'package:torttulik/features/home/presentation/widgets/farm_carousel.dart';
 
 import '../../../core/auth/auth_store.dart';
 import '../../../core/network/api_client.dart';
@@ -31,6 +33,17 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _load();
+    FarmScope.instance.addListener(_onFarmChanged);
+  }
+
+  void _onFarmChanged() {
+    if (mounted) _refresh();
+  }
+
+  @override
+  void dispose() {
+    FarmScope.instance.removeListener(_onFarmChanged);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -215,9 +228,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final mm = d.syncedAt.minute.toString().padLeft(2, '0');
 
     return [
-      GestureDetector(
-        onTap: () => context.push('/farm'),
-        child: FarmSummaryCard(
+      FarmCarousel(
+        onTap: () async {
+          await context.push('/farm', extra: FarmScope.instance.selectedId);
+          _refresh();
+        },
+        fallback: FarmSummaryCard(
           name: d.farmName,
           region: d.region ?? '',
           total: d.total,

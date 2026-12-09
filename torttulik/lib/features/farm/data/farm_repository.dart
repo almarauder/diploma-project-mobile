@@ -1,3 +1,4 @@
+import '../../../core/farm/farm_filter.dart';
 import '../../../core/network/api_client.dart';
 import '../../profile/domain/profile_data.dart' show KatoRegion;
 import '../domain/farm_list_item.dart';
@@ -17,11 +18,15 @@ class FarmRepository {
   static String? _str(dynamic v) =>
       v is String && v.trim().isNotEmpty ? v.trim() : null;
 
-  /// Паспорт хозяйства: [farmId] — нужное хозяйство, иначе первое из списка.
-  Future<FarmPassport> load({int? farmId}) async {
+  /// Всё, что нужно для паспортов: хозяйства, животные (всех хозяйств!), справочники.
+  Future<_Raw> _fetch() async {
     final r = await Future.wait<dynamic>([
       _api.get('/reference/farms'),
-      _api.get('/animals', query: {'limit': '200'}),
+      _api.get(
+        '/animals',
+        query: {'limit': '200'},
+        scoped: false,
+      ), // здесь нужны животные всех хозяйств
       _api.get('/reference/kato').catchError((_) => <dynamic>[]),
       _api.get('/reference/species').catchError((_) => <dynamic>[]),
       _api.get('/me').catchError((_) => null),
@@ -29,32 +34,55 @@ class FarmRepository {
 
     final farms = _list(r[0]);
     if (farms.isEmpty) throw ApiException('У вас пока нет хозяйств.');
-    final farm = farms.firstWhere(
-      (f) => f['id'] == farmId,
-      orElse: () => farms.first,
+
+    return _Raw(
+      farms: farms,
+      animals: _list(r[1]),
+      kato: _list(r[2]),
+      speciesNames: {
+        for (final s in _list(r[3]))
+          if (_str(s['name_ru'] ?? s['name']) != null)
+            s['id']: _str(s['name_ru'] ?? s['name'])!,
+      },
+      me: r[4] is Map
+          ? (r[4] as Map).cast<String, dynamic>()
+          : <String, dynamic>{},
     );
+  }
+
+  /// Паспорт хозяйства: [farmId] — нужное хозяйство, иначе выбранное сейчас, иначе первое.
+  Future<FarmPassport> load({int? farmId}) async {
+    final raw = await _fetch();
+    final wanted = farmId ?? FarmFilter.selectedId;
+    final farm = raw.farms.firstWhere(
+      (f) => f['id'] == wanted,
+      orElse: () => raw.farms.first,
+    );
+    return _build(farm, raw);
+  }
+
+  /// Паспорта всех хозяйств — для карусели на главной.
+  Future<List<FarmPassport>> loadAll() async {
+    final raw = await _fetch();
+    return [for (final f in raw.farms) _build(f, raw)];
+  }
+
+  FarmPassport _build(Map<String, dynamic> farm, _Raw raw) {
     final id = farm['id'] is int ? farm['id'] as int : null;
-
-    final me = r[4] is Map
-        ? (r[4] as Map).cast<String, dynamic>()
-        : <String, dynamic>{};
-
-    // id вида → название (если в списке животных пришёл только species_id)
-    final speciesNames = <dynamic, String>{
-      for (final s in _list(r[3]))
-        if (_str(s['name_ru'] ?? s['name']) != null)
-          s['id']: _str(s['name_ru'] ?? s['name'])!,
-    };
+    final defaultId = raw.farms.first['id'];
 
     // подсчёт по видам
     final counts = <String, int>{};
     var total = 0;
-    for (final a in _list(r[1])) {
-      final fid = a['farm_id'];
-      if (id != null && fid is int && fid != id) continue; // чужое хозяйство
-      final raw =
-          _str(a['species_name']) ?? speciesNames[a['species_id']] ?? 'Другое';
-      final label = _speciesLabel(raw);
+    for (final a in raw.animals) {
+      final fid =
+          a['farm_id'] ?? defaultId; // без хозяйства — относим к первому
+      if (id != null && '$fid' != '$id') continue; // чужое хозяйство
+      final name =
+          _str(a['species_name']) ??
+          raw.speciesNames[a['species_id']] ??
+          'Другое';
+      final label = _speciesLabel(name);
       counts[label] = (counts[label] ?? 0) + 1;
       total++;
     }
@@ -79,20 +107,20 @@ class FarmRepository {
         ),
     ];
 
-    final kato = _str(farm['kato_code']) ?? _str(me['kato_code']);
+    final typeRaw =
+        _str(farm['farm_type']) ??
+        _str(farm['type']) ??
+        _str(raw.me['farm_type']);
+    final kato = _str(farm['kato_code']) ?? _str(raw.me['kato_code']);
 
     return FarmPassport(
       id: id,
       name: _str(farm['name']) ?? 'Хозяйство',
       total: total,
       species: species,
-      typeLabel: _farmType(
-        _str(farm['farm_type']) ?? _str(farm['type']) ?? _str(me['farm_type']),
-      ),
-      typeCode: FarmType.match(
-        _str(farm['farm_type']) ?? _str(farm['type']) ?? _str(me['farm_type']),
-      )?.code,
-      regionName: _regionName(kato, _list(r[2])),
+      typeLabel: _farmType(typeRaw),
+      typeCode: FarmType.match(typeRaw)?.code,
+      regionName: _regionName(kato, raw.kato),
       katoCode: kato,
       description: _str(farm['description']) ?? _str(farm['address']),
     );
@@ -198,7 +226,7 @@ class FarmRepository {
     final r = await Future.wait<dynamic>([
       _api.get('/reference/pens'),
       _api
-          .get('/animals', query: {'limit': '200'})
+          .get('/animals', query: {'limit': '200'}, scoped: false)
           .catchError((_) => <dynamic>[]),
     ]);
 
@@ -325,4 +353,21 @@ class FarmRepository {
     if (has(['коз', 'goat'])) return 'Козы';
     return raw[0].toUpperCase() + raw.substring(1);
   }
+}
+
+/// Сырые данные для сборки паспортов.
+class _Raw {
+  const _Raw({
+    required this.farms,
+    required this.animals,
+    required this.kato,
+    required this.speciesNames,
+    required this.me,
+  });
+
+  final List<Map<String, dynamic>> farms;
+  final List<Map<String, dynamic>> animals;
+  final List<Map<String, dynamic>> kato;
+  final Map<dynamic, String> speciesNames;
+  final Map<String, dynamic> me;
 }

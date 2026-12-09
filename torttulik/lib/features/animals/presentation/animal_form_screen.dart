@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/farm/farm_filter.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
@@ -115,6 +116,8 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
         final id = p['id'];
         if (id is! int) continue;
         final farmKey = '${p['farm_id']}';
+        final sel = FarmFilter.selectedId;
+        if (sel != null && '${p['farm_id']}' != '$sel') continue;
 
         final name = (p['name'] as String?)?.trim().isNotEmpty == true
             ? (p['name'] as String).trim()

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/farm/farm_scope.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
@@ -34,6 +35,19 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
   void initState() {
     super.initState();
     _load();
+    FarmScope.instance.addListener(_onFarmChanged);
+  }
+
+  void _onFarmChanged() {
+    if (!mounted) return;
+    _filters = const AnimalFilters();
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    FarmScope.instance.removeListener(_onFarmChanged);
+    super.dispose();
   }
 
   Future<void> _load() async {

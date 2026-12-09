@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/farm/farm_scope.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../profile/domain/profile_data.dart' show KatoRegion;
@@ -238,6 +239,7 @@ class _FarmEditScreenState extends State<FarmEditScreen> {
           description: _description.text.trim(),
         );
       }
+      FarmScope.instance.load(force: true); // обновить карусель хозяйств
       if (mounted) context.pop(FarmEditResult.saved);
     } on ApiException catch (e) {
       _snack(
@@ -314,6 +316,7 @@ class _FarmEditScreenState extends State<FarmEditScreen> {
     setState(() => _deleting = true);
     try {
       await _repo.delete(id);
+      FarmScope.instance.load(force: true);
       if (mounted) context.pop(FarmEditResult.deleted);
     } on ApiException catch (e) {
       _snack(_errorText(e, 'Не удалось удалить хозяйство.'));
@@ -340,7 +343,7 @@ class _FarmEditScreenState extends State<FarmEditScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 30, 20, 12),
+                padding: const EdgeInsets.fromLTRB(8, 20, 20, 12),
                 child: Row(
                   children: [
                     IconButton(
@@ -443,7 +446,7 @@ class _FarmEditScreenState extends State<FarmEditScreen> {
                         height: 54,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: AppColors.green600,
+                          color: AppColors.green800,
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: _saving

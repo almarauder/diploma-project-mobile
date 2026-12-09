@@ -758,7 +758,7 @@ class _SaveBar extends StatelessWidget {
           height: 52,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: AppColors.green900,
+            color: AppColors.green700,
             borderRadius: BorderRadius.circular(16),
           ),
           child: saving

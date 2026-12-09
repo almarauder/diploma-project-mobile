@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_store.dart';
+import '../farm/farm_filter.dart';
 import 'api_config.dart';
 
 class ApiException implements Exception {
@@ -24,11 +25,26 @@ class ApiClient {
   // Render на бесплатном тарифе «просыпается» до минуты — поэтому таймаут большой.
   static const _timeout = Duration(seconds: 60);
 
+  /// GET. По умолчанию ответы про животных, задачи и т.п. сужаются до выбранного хозяйства
+  /// (см. [FarmFilter]); `scoped: false` — получить данные всех хозяйств.
   Future<dynamic> get(
     String path, {
     Map<String, String>? query,
     bool auth = true,
-  }) => _request('GET', path, query: query, auth: auth);
+    bool scoped = true,
+  }) async {
+    final farmId = scoped && FarmFilter.applies(path)
+        ? FarmFilter.selectedId
+        : null;
+    if (farmId == null) {
+      return _request('GET', path, query: query, auth: auth);
+    }
+
+    // Фильтруем у себя, а не параметром farm_id: сервер при таком параметре
+    // выбрасывает записи без хозяйства, и они пропадают из всех списков.
+    final r = await _request('GET', path, query: query, auth: auth);
+    return FarmFilter.filter(r, farmId);
+  }
 
   Future<dynamic> post(String path, {Object? body, bool auth = true}) =>
       _request('POST', path, body: body, auth: auth);
@@ -62,19 +78,19 @@ class ApiClient {
           headers: headers,
           body: body == null ? null : jsonEncode(body),
         ),
-        'DELETE' => http.delete(uri, headers: headers),
         'PATCH' => http.patch(
           uri,
           headers: headers,
           body: body == null ? null : jsonEncode(body),
         ),
+        'DELETE' => http.delete(uri, headers: headers),
         _ => http.get(uri, headers: headers),
       };
       final res = await request.timeout(_timeout);
 
       if (res.statusCode == 401 && auth && !retried) {
         final ok = await AuthStore.instance.refresh();
-        if (ok)
+        if (ok) {
           return _request(
             method,
             path,
@@ -83,6 +99,7 @@ class ApiClient {
             auth: auth,
             retried: true,
           );
+        }
         if (!AuthStore.instance.isLoggedIn) {
           throw ApiException('Сессия истекла. Войдите снова.', statusCode: 401);
         }
@@ -115,8 +132,9 @@ class ApiClient {
         // Ошибки проверки данных (422): берём первое сообщение
         if (d is List && d.isNotEmpty) {
           final first = d.first;
-          if (first is Map && first['msg'] is String)
+          if (first is Map && first['msg'] is String) {
             return 'Проверьте данные: ${first['msg']}';
+          }
         }
       }
     } catch (_) {}
