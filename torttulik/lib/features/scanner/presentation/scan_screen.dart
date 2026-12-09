@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -21,20 +20,17 @@ class _ScanScreenState extends State<ScanScreen>
   final _repo = ScanRepository();
   final _input = TextEditingController();
 
-  final _camera = MobileScannerController(
-    autoStart: false,
-    detectionSpeed: DetectionSpeed.noDuplicates,
-  );
+  // Контроллер камеры создаётся заново при каждом включении и уничтожается при выключении.
+  // Так камера не «залипает» после того, как поверх открывали карточку или переключали вкладку.
+  MobileScannerController? _camera;
   late final AnimationController _lineAnim = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1800),
   )..repeat(reverse: true);
 
-  bool _tabVisible = true;
-  bool _appActive = true;
-  bool _paused = false;
-  bool _running = false;
-  bool _syncing = false;
+  bool _tabVisible = true; // экран сейчас на виду (вкладка выбрана)
+  bool _appActive = true; // приложение на переднем плане
+  bool _paused = false; // открыта карточка животного поверх сканера
 
   bool _busy = false;
   bool _torchOn = false;
@@ -54,44 +50,51 @@ class _ScanScreenState extends State<ScanScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // IndexedStack отключает TickerMode у невыбранных вкладок — по нему понимаем, что экран скрыт
     final visible = TickerMode.of(context);
     if (visible != _tabVisible) {
       _tabVisible = visible;
       if (!visible) _torchOn = false;
     }
-    _syncCamera();
+    // setState внутри didChangeDependencies нельзя — откладываем на конец кадра
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncCamera());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appActive = state == AppLifecycleState.resumed;
-    if (!_appActive) _torchOn = false;
     _syncCamera();
   }
 
-  Future<void> _syncCamera() async {
-    if (_syncing) return;
-    _syncing = true;
-    try {
-      while (mounted && _wantCamera != _running) {
-        final want = _wantCamera;
-        try {
-          if (want) {
-            await _camera.start();
-          } else {
-            await _camera.stop();
-          }
-        } catch (_) {}
-        _running = want;
-      }
-    } finally {
-      _syncing = false;
+  /// Включает камеру (новый контроллер) или выключает (контроллер уничтожается).
+  void _syncCamera() {
+    if (!mounted) return;
+    final want = _wantCamera;
+
+    if (want && _camera == null) {
+      setState(
+        () => _camera = MobileScannerController(
+          detectionSpeed: DetectionSpeed.noDuplicates,
+        ),
+      );
+    } else if (!want && _camera != null) {
+      final old = _camera!;
+      setState(() {
+        _camera = null;
+        _torchOn = false;
+      });
+      // уничтожаем после того, как виджет камеры убран из дерева
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        old.dispose();
+      });
     }
   }
 
   Future<void> _toggleTorch() async {
+    final cam = _camera;
+    if (cam == null) return;
     try {
-      await _camera.toggleTorch();
+      await cam.toggleTorch();
       if (mounted) setState(() => _torchOn = !_torchOn);
     } catch (_) {
       _snack('Не удалось включить фонарик.');
@@ -104,7 +107,7 @@ class _ScanScreenState extends State<ScanScreen>
   }
 
   void _onDetect(BarcodeCapture capture) {
-    if (_busy || !mounted) return;
+    if (_busy || _paused || !mounted) return;
 
     String? code;
     for (final b in capture.barcodes) {
@@ -116,6 +119,7 @@ class _ScanScreenState extends State<ScanScreen>
     }
     if (code == null) return;
 
+    // одну и ту же бирку подряд не обрабатываем несколько секунд
     final now = DateTime.now();
     if (code == _lastCode &&
         _lastCodeAt != null &&
@@ -145,10 +149,9 @@ class _ScanScreenState extends State<ScanScreen>
 
       if (result.isFound) {
         HapticFeedback.mediumImpact();
+        // _busy остаётся true, пока открыта карточка, — иначе камера успеет поймать ещё одну бирку
         _paused = true;
-        _torchOn = false;
         _syncCamera();
-        setState(() => _busy = false);
 
         // карточка открывается внутри вкладки «Штрихкод» — «назад» возвращает к сканеру
         await context.push('/scan/animal/${result.animal!.id}');
@@ -157,6 +160,7 @@ class _ScanScreenState extends State<ScanScreen>
         _paused = false;
         _lastCode =
             null; // после возвращения ту же бирку можно сканировать снова
+        setState(() => _busy = false);
         _syncCamera();
         return;
       }
@@ -183,7 +187,7 @@ class _ScanScreenState extends State<ScanScreen>
     WidgetsBinding.instance.removeObserver(this);
     _lineAnim.dispose();
     _input.dispose();
-    _camera.dispose();
+    _camera?.dispose();
     super.dispose();
   }
 
@@ -201,7 +205,7 @@ class _ScanScreenState extends State<ScanScreen>
         bottom: false,
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 30, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -331,138 +335,144 @@ class _ScanScreenState extends State<ScanScreen>
   // ───────────────────────── Камера ─────────────────────────
 
   Widget _buildCamera() {
+    final cam = _camera;
+
     return AspectRatio(
       aspectRatio: 1.4,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(28),
-        child: ValueListenableBuilder<MobileScannerState>(
-          valueListenable: _camera,
-          builder: (context, state, _) {
-            final unavailable = state.error != null;
+        child: cam == null
+            ? _buildCameraStack(null, null)
+            : ValueListenableBuilder<MobileScannerState>(
+                valueListenable: cam,
+                builder: (context, state, _) => _buildCameraStack(cam, state),
+              ),
+      ),
+    );
+  }
 
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: AppColors.green900),
-                // виджет камеры держим в дереве всегда, чтобы после выдачи разрешения камера могла запуститься заново
-                MobileScanner(
-                  controller: _camera,
-                  onDetect: _onDetect,
-                  fit: BoxFit.cover,
-                  // свою заглушку рисуем ниже, поэтому стандартную прячем
-                  errorBuilder: (context, error, [child]) =>
-                      const SizedBox.shrink(),
+  /// cam == null — камера выключена (другая вкладка, открыта карточка, приложение свёрнуто).
+  Widget _buildCameraStack(
+    MobileScannerController? cam,
+    MobileScannerState? state,
+  ) {
+    final unavailable = state?.error != null;
+    final running = (state?.isRunning ?? false) && !unavailable;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const ColoredBox(color: AppColors.green900),
+        if (cam != null)
+          MobileScanner(
+            // новый ключ на каждый контроллер — виджет не пытается переиспользовать старое состояние
+            key: ObjectKey(cam),
+            controller: cam,
+            onDetect: _onDetect,
+            fit: BoxFit.cover,
+            // свою заглушку рисуем ниже, поэтому стандартную прячем
+            errorBuilder: (context, error, [child]) => const SizedBox.shrink(),
+          ),
+        if (unavailable)
+          const _CameraUnavailable()
+        else ...[
+          // затемнение снизу — чтобы подсказка читалась на любом фоне
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.center,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0x99000000)],
                 ),
-                if (unavailable)
-                  const _CameraUnavailable()
-                else ...[
-                  // затемнение снизу — чтобы подсказка читалась на любом фоне
-                  const Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.center,
-                          end: Alignment.bottomCenter,
-                          colors: [Color(0x00000000), Color(0x99000000)],
+              ),
+            ),
+          ),
+          LayoutBuilder(
+            builder: (context, c) {
+              final frame = Rect.fromCenter(
+                center: Offset(c.maxWidth / 2, c.maxHeight * 0.46),
+                width: c.maxWidth * 0.58,
+                height: c.maxHeight * 0.47,
+              );
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: CustomPaint(painter: _FramePainter(frame)),
+                  ),
+                  AnimatedBuilder(
+                    animation: _lineAnim,
+                    builder: (_, __) => Positioned(
+                      left: frame.left + 10,
+                      width: frame.width - 20,
+                      top:
+                          frame.top +
+                          10 +
+                          (frame.height - 22) * _lineAnim.value,
+                      child: Container(
+                        height: 2,
+                        decoration: BoxDecoration(
+                          color: AppColors.green200,
+                          borderRadius: BorderRadius.circular(2),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.green200.withAlpha(150),
+                              blurRadius: 8,
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-                  LayoutBuilder(
-                    builder: (context, c) {
-                      final frame = Rect.fromCenter(
-                        center: Offset(c.maxWidth / 2, c.maxHeight * 0.46),
-                        width: c.maxWidth * 0.58,
-                        height: c.maxHeight * 0.47,
-                      );
-                      return Stack(
-                        children: [
-                          Positioned.fill(
-                            child: CustomPaint(painter: _FramePainter(frame)),
-                          ),
-                          AnimatedBuilder(
-                            animation: _lineAnim,
-                            builder: (_, __) => Positioned(
-                              left: frame.left + 10,
-                              width: frame.width - 20,
-                              top:
-                                  frame.top +
-                                  10 +
-                                  (frame.height - 22) * _lineAnim.value,
-                              child: Container(
-                                height: 2,
-                                decoration: BoxDecoration(
-                                  color: AppColors.green200,
-                                  borderRadius: BorderRadius.circular(2),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: AppColors.green200.withAlpha(150),
-                                      blurRadius: 8,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                  const Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 14,
-                    child: Text(
-                      'Наведите камеру на штрихкод бирки',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
                 ],
-                Positioned(
-                  left: 12,
-                  top: 12,
-                  child: _DarkChip(
-                    text: state.isRunning && !unavailable
-                        ? 'КАМЕРА ВКЛЮЧЕНА'
-                        : 'КАМЕРА ВЫКЛЮЧЕНА',
-                  ),
-                ),
-                Positioned(
-                  right: 12,
-                  top: 12,
-                  child: GestureDetector(
-                    onTap: (state.isRunning && !unavailable)
-                        ? _toggleTorch
-                        : null,
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: _torchOn
-                            ? AppColors.green200
-                            : Colors.black.withAlpha(110),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        _torchOn
-                            ? Icons.flashlight_on
-                            : Icons.flashlight_on_outlined,
-                        size: 19,
-                        color: _torchOn ? AppColors.green900 : Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+              );
+            },
+          ),
+          const Positioned(
+            left: 12,
+            right: 12,
+            bottom: 14,
+            child: Text(
+              'Наведите камеру на штрихкод бирки',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+        Positioned(
+          left: 12,
+          top: 12,
+          child: _DarkChip(
+            text: running ? 'КАМЕРА ВКЛЮЧЕНА' : 'КАМЕРА ВЫКЛЮЧЕНА',
+          ),
         ),
-      ),
+        Positioned(
+          right: 12,
+          top: 12,
+          child: GestureDetector(
+            onTap: running ? _toggleTorch : null,
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: _torchOn
+                    ? AppColors.green200
+                    : Colors.black.withAlpha(110),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                _torchOn ? Icons.flashlight_on : Icons.flashlight_on_outlined,
+                size: 19,
+                color: _torchOn ? AppColors.green900 : Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -643,7 +653,11 @@ class _HerdRoundButton extends StatelessWidget {
         child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            AppIcon(AppIcons.qr_code, size: 18, color: AppColors.green700),
+            Icon(
+              Icons.center_focus_strong_outlined,
+              size: 20,
+              color: AppColors.green700,
+            ),
             SizedBox(width: 10),
             Text(
               'Обход стада',
@@ -675,8 +689,8 @@ class _TipCard extends StatelessWidget {
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppIcon(
-            AppIcons.clipboard_check,
+          Icon(
+            Icons.assignment_turned_in_outlined,
             size: 22,
             color: AppColors.green700,
           ),
