@@ -8,10 +8,18 @@ import '../../domain/chat_models.dart';
 
 /// «История» — список прошлых диалогов. Закрывается с выбранным диалогом.
 class ConversationsSheet extends StatefulWidget {
-  const ConversationsSheet({super.key, required this.repo, this.currentId});
+  const ConversationsSheet({
+    super.key,
+    required this.repo,
+    this.currentId,
+    this.onDeleted,
+  });
 
   final ChatRepository repo;
   final int? currentId;
+
+  /// Вызывается после удаления диалога на сервере (чтобы экран сбросил открытый чат).
+  final ValueChanged<int>? onDeleted;
 
   @override
   State<ConversationsSheet> createState() => _ConversationsSheetState();
@@ -20,6 +28,9 @@ class ConversationsSheet extends StatefulWidget {
 class _ConversationsSheetState extends State<ConversationsSheet> {
   List<ConversationInfo>? _items;
   String? _error;
+  String? _actionError; // ошибка удаления — показываем над списком
+  final Set<int> _deleting = {}; // id диалогов, которые удаляются прямо сейчас
+  bool _deletingAll = false;
 
   @override
   void initState() {
@@ -42,6 +53,123 @@ class _ConversationsSheetState extends State<ConversationsSheet> {
     }
   }
 
+  Future<bool> _confirm({
+    required String title,
+    required String text,
+    required String action,
+  }) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.neutral0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: AppColors.neutral900,
+          ),
+        ),
+        content: Text(
+          text,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral600,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Отмена',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.neutral600,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(
+              action,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                color: AppColors.errorText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
+
+  Future<void> _deleteOne(ConversationInfo c) async {
+    if (_deleting.contains(c.id) || _deletingAll) return;
+    final ok = await _confirm(
+      title: 'Удалить диалог?',
+      text:
+          'Диалог и все его сообщения будут удалены без возможности восстановления.',
+      action: 'Удалить',
+    );
+    if (!ok || !mounted) return;
+
+    setState(() {
+      _deleting.add(c.id);
+      _actionError = null;
+    });
+    try {
+      await widget.repo.deleteConversation(c.id);
+      widget.onDeleted?.call(c.id);
+      if (mounted)
+        setState(() => _items = _items?.where((e) => e.id != c.id).toList());
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _actionError = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _actionError = 'Не удалось удалить диалог.');
+    } finally {
+      if (mounted) setState(() => _deleting.remove(c.id));
+    }
+  }
+
+  Future<void> _deleteAll() async {
+    final items = _items;
+    if (items == null || items.isEmpty || _deletingAll) return;
+    final ok = await _confirm(
+      title: 'Удалить всю историю?',
+      text:
+          'Будут удалены все диалоги (${items.length}). Это действие нельзя отменить.',
+      action: 'Удалить все',
+    );
+    if (!ok || !mounted) return;
+
+    setState(() {
+      _deletingAll = true;
+      _actionError = null;
+    });
+    // На сервере нет массового удаления — удаляем по одному.
+    var failed = 0;
+    for (final c in List.of(items)) {
+      try {
+        await widget.repo.deleteConversation(c.id);
+        widget.onDeleted?.call(c.id);
+        if (mounted)
+          setState(() => _items = _items?.where((e) => e.id != c.id).toList());
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _deletingAll = false;
+      if (failed > 0)
+        _actionError =
+            'Не удалось удалить диалогов: $failed. Попробуйте ещё раз.';
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.of(context).size.height * 0.7;
@@ -54,14 +182,59 @@ class _ConversationsSheetState extends State<ConversationsSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'История диалогов',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: AppColors.green800,
-              ),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'История диалогов',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.green800,
+                    ),
+                  ),
+                ),
+                if ((_items ?? const []).isNotEmpty)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _deletingAll ? null : _deleteAll,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 6,
+                        horizontal: 4,
+                      ),
+                      child: _deletingAll
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.errorText,
+                              ),
+                            )
+                          : const Text(
+                              'Удалить все',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.errorText,
+                              ),
+                            ),
+                    ),
+                  ),
+              ],
             ),
+            if (_actionError != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _actionError!,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.errorText,
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             Flexible(child: _buildContent()),
           ],
@@ -139,9 +312,11 @@ class _ConversationsSheetState extends State<ConversationsSheet> {
             ? 'Диалог'
             : c.title!;
 
+        final deleting = _deleting.contains(c.id) || _deletingAll;
+
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () => Navigator.of(context).pop(c),
+          onTap: deleting ? null : () => Navigator.of(context).pop(c),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Row(
@@ -186,10 +361,29 @@ class _ConversationsSheetState extends State<ConversationsSheet> {
                     ],
                   ),
                 ),
-                const Icon(
-                  Icons.chevron_right,
-                  size: 22,
-                  color: AppColors.neutral400,
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: deleting ? null : () => _deleteOne(c),
+                  child: SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Center(
+                      child: _deleting.contains(c.id)
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: AppColors.errorText,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 22,
+                              color: AppColors.errorText,
+                            ),
+                    ),
+                  ),
                 ),
               ],
             ),

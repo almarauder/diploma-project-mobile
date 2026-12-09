@@ -33,6 +33,9 @@ class ApiClient {
   Future<dynamic> post(String path, {Object? body, bool auth = true}) =>
       _request('POST', path, body: body, auth: auth);
 
+  Future<dynamic> delete(String path, {bool auth = true}) =>
+      _request('DELETE', path, auth: auth);
+
   Future<dynamic> _request(
     String method,
     String path, {
@@ -50,13 +53,15 @@ class ApiClient {
     };
 
     try {
-      final Future<http.Response> request = method == 'POST'
-          ? http.post(
-              uri,
-              headers: headers,
-              body: body == null ? null : jsonEncode(body),
-            )
-          : http.get(uri, headers: headers);
+      final Future<http.Response> request = switch (method) {
+        'POST' => http.post(
+          uri,
+          headers: headers,
+          body: body == null ? null : jsonEncode(body),
+        ),
+        'DELETE' => http.delete(uri, headers: headers),
+        _ => http.get(uri, headers: headers),
+      };
       final res = await request.timeout(_timeout);
 
       if (res.statusCode == 401 && auth && !retried) {

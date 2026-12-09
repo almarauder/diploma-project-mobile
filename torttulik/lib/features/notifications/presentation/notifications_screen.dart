@@ -178,32 +178,37 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       color: AppColors.green700,
                       borderRadius: BorderRadius.circular(16),
                     ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        const Icon(
-                          Icons.notifications_none_outlined,
-                          size: 24,
-                          color: Colors.white,
-                        ),
-                        if (hasUnread)
-                          Positioned(
-                            top: 10,
-                            right: 11,
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: AppColors.green700,
-                                  width: 1.5,
+                    alignment: Alignment.center,
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          const Icon(
+                            Icons.notifications_none_outlined,
+                            size: 24,
+                            color: Colors.white,
+                          ),
+                          if (hasUnread)
+                            Positioned(
+                              top: -1,
+                              right: 0,
+                              child: Container(
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.green700,
+                                    width: 2,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ],

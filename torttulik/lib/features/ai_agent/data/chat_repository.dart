@@ -84,6 +84,11 @@ class ChatRepository {
     return result;
   }
 
+  /// DELETE /chat/conversations/{id} — удаляет диалог вместе с сообщениями.
+  Future<void> deleteConversation(int conversationId) async {
+    await _api.delete('/chat/conversations/$conversationId');
+  }
+
   Future<void> confirm(int actionId) async {
     await _api.post(
       '/chat/actions/$actionId/confirm',

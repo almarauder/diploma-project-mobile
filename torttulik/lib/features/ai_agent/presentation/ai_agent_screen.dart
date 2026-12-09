@@ -221,8 +221,14 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (_) =>
-          ConversationsSheet(repo: _repo, currentId: _conversationId),
+      builder: (_) => ConversationsSheet(
+        repo: _repo,
+        currentId: _conversationId,
+        // удалили диалог, который сейчас открыт, — возвращаем экран к приветствию
+        onDeleted: (id) {
+          if (id == _conversationId && mounted) _newDialog();
+        },
+      ),
     );
     if (picked == null || !mounted || picked.id == _conversationId) return;
     await _openConversation(picked);

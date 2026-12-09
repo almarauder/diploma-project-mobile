@@ -319,13 +319,17 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
                     controller: _tag,
                     onChanged: (_) => setState(() {}),
                     textCapitalization: TextCapitalization.characters,
+                    inputFormatters: [
+                      LengthLimitingTextInputFormatter(12),
+                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
+                    ],
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AppColors.neutral900,
                     ),
                     decoration: const InputDecoration.collapsed(
-                      hintText: 'KZ 0001',
+                      hintText: 'KZ0200000007',
                       hintStyle: TextStyle(
                         color: AppColors.neutral400,
                         fontWeight: FontWeight.w600,

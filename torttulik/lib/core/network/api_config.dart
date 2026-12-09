@@ -1,1 +1,1 @@
-const apiHost = 'diploma-project-mobile.onrender.com';
+const apiHost = 'diplom-backend-ki2n.onrender.com';

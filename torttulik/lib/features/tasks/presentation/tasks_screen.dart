@@ -277,18 +277,20 @@ class _TasksScreenState extends State<TasksScreen> {
               ],
             ),
           ),
-          // TODO: экран уведомлений (GET /notifications)
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: AppColors.green700,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Icon(
-              Icons.notifications_none_outlined,
-              size: 24,
-              color: Colors.white,
+          GestureDetector(
+            onTap: () => context.push('/home/notifications'),
+            child: Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: AppColors.green700,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(
+                Icons.notifications_none_outlined,
+                size: 24,
+                color: Colors.white,
+              ),
             ),
           ),
         ],
