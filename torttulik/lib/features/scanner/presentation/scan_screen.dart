@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -653,11 +654,7 @@ class _HerdRoundButton extends StatelessWidget {
         child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              Icons.center_focus_strong_outlined,
-              size: 20,
-              color: AppColors.green700,
-            ),
+            AppIcon(AppIcons.qr_code, size: 18, color: AppColors.green700),
             SizedBox(width: 10),
             Text(
               'Обход стада',
@@ -689,9 +686,9 @@ class _TipCard extends StatelessWidget {
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.assignment_turned_in_outlined,
-            size: 22,
+          AppIcon(
+            AppIcons.clipboard_check,
+            size: 20,
             color: AppColors.green700,
           ),
           SizedBox(width: 12),

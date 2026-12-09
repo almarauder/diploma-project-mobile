@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/sync/sync_queue.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
@@ -90,6 +91,8 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
       _snack('Редактирование появится позже.'); // TODO: PATCH /animals/{id}
 
   Future<void> _addHealthRecord() async {
+    final before =
+        SyncQueue.instance.total; // сколько действий в очереди до сохранения
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -101,12 +104,18 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
     );
     if (saved == true && mounted) {
       setState(() => _section = _Section.health);
-      _snack('Запись добавлена');
+      // если очередь выросла — записи не было связи, она сохранена на телефоне
+      _snack(
+        SyncQueue.instance.total > before
+            ? 'Нет сети: запись сохранена в очередь, отправим при синхронизации'
+            : 'Запись добавлена',
+      );
       _reload();
     }
   }
 
   Future<void> _addWeight() async {
+    final before = SyncQueue.instance.total;
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -118,7 +127,11 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
     );
     if (saved == true && mounted) {
       setState(() => _section = _Section.metrics);
-      _snack('Измерение добавлено');
+      _snack(
+        SyncQueue.instance.total > before
+            ? 'Нет сети: измерение сохранено в очередь, отправим при синхронизации'
+            : 'Измерение добавлено',
+      );
       _reload();
     }
   }

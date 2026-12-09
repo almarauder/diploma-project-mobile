@@ -1,4 +1,7 @@
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/features/profile/domain/profile_data.dart';
+import 'package:torttulik/features/profile/presentation/edit_profile_screen.dart';
+import 'package:torttulik/features/sync/presentation/sync_screen.dart';
 
 import '../../features/ai_agent/presentation/ai_agent_screen.dart';
 import '../../features/animals/domain/animal_filters.dart';
@@ -58,6 +61,14 @@ final appRouter = GoRouter(
             ),
       ),
     ),
+
+    GoRoute(
+      path: '/profile-edit',
+      builder: (_, state) =>
+          EditProfileScreen(data: state.extra as ProfileData),
+    ),
+
+    GoRoute(path: '/sync', builder: (_, __) => const SyncScreen()),
 
     // Основное приложение с нижней навигацией (5 вкладок)
     StatefulShellRoute.indexedStack(

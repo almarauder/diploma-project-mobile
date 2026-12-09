@@ -33,6 +33,9 @@ class ApiClient {
   Future<dynamic> post(String path, {Object? body, bool auth = true}) =>
       _request('POST', path, body: body, auth: auth);
 
+  Future<dynamic> patch(String path, {Object? body, bool auth = true}) =>
+      _request('PATCH', path, body: body, auth: auth);
+
   Future<dynamic> delete(String path, {bool auth = true}) =>
       _request('DELETE', path, auth: auth);
 
@@ -60,6 +63,11 @@ class ApiClient {
           body: body == null ? null : jsonEncode(body),
         ),
         'DELETE' => http.delete(uri, headers: headers),
+        'PATCH' => http.patch(
+          uri,
+          headers: headers,
+          body: body == null ? null : jsonEncode(body),
+        ),
         _ => http.get(uri, headers: headers),
       };
       final res = await request.timeout(_timeout);

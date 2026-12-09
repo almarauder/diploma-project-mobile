@@ -1,4 +1,5 @@
 import '../../../core/network/api_client.dart';
+import '../../../core/sync/sync_queue.dart';
 import '../domain/animal.dart';
 import '../domain/animal_details.dart';
 import 'animal_mapper.dart';
@@ -24,24 +25,34 @@ class AnimalCardRepository {
     return _parse(r[0] as Map<String, dynamic>, _list(r[1]));
   }
 
+  /// Отправляет запрос; если нет связи с сервером — кладёт в офлайн-очередь
+  /// (она уйдёт на экране «Синхронизация»). Ошибки данных (4xx) пробрасываются в форму.
+  Future<void> _postOrQueue(
+    SyncKind kind,
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    try {
+      await _api.post(path, body: body);
+    } on ApiException catch (e) {
+      if (e.statusCode != null) rethrow;
+      await SyncQueue.instance.enqueue(kind, path, body);
+    }
+  }
+
   /// POST /vet/inspections — «запись здоровья» это осмотр.
   Future<void> addHealthRecord({
     required int animalId,
     required String title,
     String? result,
     String? note,
-  }) async {
-    await _api.post(
-      '/vet/inspections',
-      body: {
-        'animal_id': animalId,
-        'title': title,
-        'inspected_at': _ymd(DateTime.now()),
-        if (result != null && result.isNotEmpty) 'result': result,
-        if (note != null && note.isNotEmpty) 'note': note,
-      },
-    );
-  }
+  }) => _postOrQueue(SyncKind.inspection, '/vet/inspections', {
+    'animal_id': animalId,
+    'title': title,
+    'inspected_at': _ymd(DateTime.now()),
+    if (result != null && result.isNotEmpty) 'result': result,
+    if (note != null && note.isNotEmpty) 'note': note,
+  });
 
   /// POST /animals/{id}/weights — новое измерение веса.
   /// measured_at — дата-время; берём полдень выбранного дня, чтобы день не «съезжал» при переводе в UTC.
@@ -50,21 +61,16 @@ class AnimalCardRepository {
     required double kg,
     required DateTime date,
     String? note,
-  }) async {
-    await _api.post(
-      '/animals/$animalId/weights',
-      body: {
-        'weight_kg': kg,
-        'measured_at': DateTime(
-          date.year,
-          date.month,
-          date.day,
-          12,
-        ).toUtc().toIso8601String(),
-        if (note != null && note.isNotEmpty) 'note': note,
-      },
-    );
-  }
+  }) => _postOrQueue(SyncKind.weight, '/animals/$animalId/weights', {
+    'weight_kg': kg,
+    'measured_at': DateTime(
+      date.year,
+      date.month,
+      date.day,
+      12,
+    ).toUtc().toIso8601String(),
+    if (note != null && note.isNotEmpty) 'note': note,
+  });
 
   /// Область по коду КАТО: первые 2 цифры совпадают, остальные нули (например 190000000).
   String? _regionName(String? katoCode, List<Map<String, dynamic>> kato) {

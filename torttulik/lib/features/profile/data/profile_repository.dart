@@ -4,69 +4,84 @@ import '../domain/profile_data.dart';
 class ProfileRepository {
   final _api = ApiClient.instance;
 
-  /// /me + хозяйства + животные (для счётчиков). Если не загрузилось ничего — ошибка,
-  /// если часть — экран показывает то, что есть.
+  static String? _str(dynamic v) =>
+      v is String && v.trim().isNotEmpty ? v.trim() : null;
+
+  static String _ymd(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// GET /me
   Future<ProfileData> load() async {
-    Object? firstError;
-    var failed = 0;
+    final r = await _api.get('/me');
+    final me = r is Map ? r.cast<String, dynamic>() : <String, dynamic>{};
 
-    Future<dynamic> safe(Future<dynamic> f) async {
-      try {
-        return await f;
-      } catch (e) {
-        failed++;
-        firstError ??= e;
-        return null;
-      }
+    bool? verified;
+    final v = me['iin_verified'] ?? me['is_iin_verified'];
+    if (v is bool) {
+      verified = v;
+    } else {
+      final s = _str(me['iin_status'])?.toLowerCase();
+      if (s != null)
+        verified =
+            s.contains('verif') ||
+            s.contains('confirm') ||
+            s.contains('подтвержд');
     }
 
-    final r = await Future.wait<dynamic>([
-      safe(_api.get('/me')),
-      safe(_api.get('/reference/farms')),
-      safe(_api.get('/animals', query: {'limit': '200'})),
-    ]);
-
-    if (failed == 3) throw firstError!;
-
-    final me = r[0] is Map
-        ? (r[0] as Map).cast<String, dynamic>()
-        : <String, dynamic>{};
-    final farmsJson = _list(r[1]);
-    final animalsJson = _list(r[2]);
-
-    final perFarm = <int, int>{};
-    var sick = 0;
-    for (final a in animalsJson) {
-      final farmId = a['farm_id'];
-      if (farmId is int) perFarm[farmId] = (perFarm[farmId] ?? 0) + 1;
-      if ((a['health_status'] as String?)?.toUpperCase() == 'SICK') sick++;
-    }
-
-    final farms = [
-      for (final f in farmsJson)
-        ProfileFarm(
-          name: (f['name'] as String?) ?? 'Хозяйство',
-          animals: perFarm[f['id']] ?? 0,
-        ),
-    ];
-
-    String? str(dynamic v) =>
-        v is String && v.trim().isNotEmpty ? v.trim() : null;
+    final birth =
+        _str(me['birth_date']) ??
+        _str(me['birthday']) ??
+        _str(me['date_of_birth']);
 
     return ProfileData(
-      name: str(me['full_name']) ?? str(me['name']),
-      phone: str(me['phone']),
-      iinBin: str(me['iin_bin']) ?? str(me['iin']),
-      farms: farms,
-      animalsCount: animalsJson.length,
-      sickCount: sick,
+      name: _str(me['full_name']) ?? _str(me['name']),
+      phone: _str(me['phone']),
+      iinBin: _str(me['iin_bin']) ?? _str(me['iin']),
+      role: _str(me['role']),
+      email: _str(me['email']),
+      birthDate: birth == null ? null : DateTime.tryParse(birth),
+      katoCode: _str(me['kato_code']),
+      farmType: _str(me['farm_type']) ?? _str(me['owner_type']),
+      iinVerified: verified,
     );
   }
 
-  List<Map<String, dynamic>> _list(dynamic v) {
-    final raw = v is List
-        ? v
-        : (v is Map && v['items'] is List ? v['items'] as List : const []);
-    return raw.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+  /// Области и города республиканского значения из справочника КАТО
+  /// (код вида «19» + нули, например 190000000).
+  Future<List<KatoRegion>> regions() async {
+    final r = await _api.get('/reference/kato');
+    final raw = r is List
+        ? r
+        : (r is Map && r['items'] is List ? r['items'] as List : const []);
+    final result = <KatoRegion>[];
+    for (final e in raw.whereType<Map>()) {
+      final code = e['code'];
+      final name = e['name_ru'];
+      if (code is String &&
+          name is String &&
+          RegExp(r'^\d{2}0+$').hasMatch(code)) {
+        result.add(KatoRegion(code: code, name: name));
+      }
+    }
+    result.sort((a, b) => a.name.compareTo(b.name));
+    return result;
+  }
+
+  /// PATCH /me — сохраняем личные данные.
+  Future<void> update({
+    required String fullName,
+    DateTime? birthDate,
+    String? email,
+    String? katoCode,
+  }) async {
+    await _api.patch(
+      '/me',
+      body: {
+        'full_name': fullName,
+        if (birthDate != null) 'birth_date': _ymd(birthDate),
+        if (email != null && email.isNotEmpty) 'email': email,
+        if (katoCode != null) 'kato_code': katoCode,
+      },
+    );
   }
 }
