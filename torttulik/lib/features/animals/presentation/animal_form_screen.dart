@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:torttulik/core/farm/farm_filter.dart';
+import 'package:torttulik/core/farm_widgets/farm_filter.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';

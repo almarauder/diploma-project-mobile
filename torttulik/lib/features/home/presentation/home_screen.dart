@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:torttulik/core/farm/farm_scope.dart';
+import 'package:torttulik/core/farm_widgets/farm_scope.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 import 'package:torttulik/features/home/presentation/widgets/farm_carousel.dart';
 

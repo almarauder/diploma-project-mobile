@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_store.dart';
-import '../farm/farm_filter.dart';
+import '../farm_widgets/farm_filter.dart';
 import 'api_config.dart';
 
 class ApiException implements Exception {

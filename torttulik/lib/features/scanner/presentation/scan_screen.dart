@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -16,18 +15,15 @@ class ScanScreen extends StatefulWidget {
   State<ScanScreen> createState() => _ScanScreenState();
 }
 
-class _ScanScreenState extends State<ScanScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _repo = ScanRepository();
   final _input = TextEditingController();
 
   // Контроллер камеры создаётся заново при каждом включении и уничтожается при выключении.
   // Так камера не «залипает» после того, как поверх открывали карточку или переключали вкладку.
   MobileScannerController? _camera;
-  late final AnimationController _lineAnim = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  )..repeat(reverse: true);
+  late final AnimationController _lineAnim =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))..repeat(reverse: true);
 
   bool _tabVisible = true; // экран сейчас на виду (вкладка выбрана)
   bool _appActive = true; // приложение на переднем плане
@@ -55,10 +51,24 @@ class _ScanScreenState extends State<ScanScreen>
     final visible = TickerMode.of(context);
     if (visible != _tabVisible) {
       _tabVisible = visible;
-      if (!visible) _torchOn = false;
+      if (!visible) {
+        _torchOn = false;
+      } else if (_paused) {
+        // Экран снова на виду, а карточка животного закрыта. Ждать ответа от push нельзя:
+        // если карточку убрали не кнопкой «назад» (например, нажали вкладку «Штрихкод»
+        // в нижнем меню), go_router его не завершает, и сканер навсегда оставался бы
+        // «занятым» с выключенной камерой.
+        _paused = false;
+        _busy = false;
+        _lastCode = null;
+      }
     }
     // setState внутри didChangeDependencies нельзя — откладываем на конец кадра
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncCamera());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {});
+      _syncCamera();
+    });
   }
 
   @override
@@ -73,11 +83,7 @@ class _ScanScreenState extends State<ScanScreen>
     final want = _wantCamera;
 
     if (want && _camera == null) {
-      setState(
-        () => _camera = MobileScannerController(
-          detectionSpeed: DetectionSpeed.noDuplicates,
-        ),
-      );
+      setState(() => _camera = MobileScannerController(detectionSpeed: DetectionSpeed.noDuplicates));
     } else if (!want && _camera != null) {
       final old = _camera!;
       setState(() {
@@ -122,9 +128,7 @@ class _ScanScreenState extends State<ScanScreen>
 
     // одну и ту же бирку подряд не обрабатываем несколько секунд
     final now = DateTime.now();
-    if (code == _lastCode &&
-        _lastCodeAt != null &&
-        now.difference(_lastCodeAt!) < const Duration(seconds: 3)) {
+    if (code == _lastCode && _lastCodeAt != null && now.difference(_lastCodeAt!) < const Duration(seconds: 3)) {
       return;
     }
     _lastCode = code;
@@ -158,9 +162,10 @@ class _ScanScreenState extends State<ScanScreen>
         await context.push('/scan/animal/${result.animal!.id}');
 
         if (!mounted) return;
+        // обычный возврат кнопкой «назад»; если карточку закрыли иначе — всё уже сброшено
+        // в didChangeDependencies, и этот код ничего не ломает
         _paused = false;
-        _lastCode =
-            null; // после возвращения ту же бирку можно сканировать снова
+        _lastCode = null; // после возвращения ту же бирку можно сканировать снова
         setState(() => _busy = false);
         _syncCamera();
         return;
@@ -174,10 +179,7 @@ class _ScanScreenState extends State<ScanScreen>
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted)
-        setState(
-          () => _error = 'Не удалось выполнить поиск. Проверьте соединение.',
-        );
+      if (mounted) setState(() => _error = 'Не удалось выполнить поиск. Проверьте соединение.');
     } finally {
       if (mounted && _busy) setState(() => _busy = false);
     }
@@ -206,62 +208,30 @@ class _ScanScreenState extends State<ScanScreen>
         bottom: false,
         child: SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 30, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Сканер бирки',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.green900,
-                  letterSpacing: -0.6,
-                ),
-              ),
+              const Text('Сканер бирки',
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: AppColors.green900, letterSpacing: -0.6)),
               const SizedBox(height: 4),
-              const Text(
-                'Быстрый доступ к карточке животного',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.neutral600,
-                ),
-              ),
+              const Text('Быстрый доступ к карточке животного',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.neutral600)),
               const SizedBox(height: 18),
               _buildCamera(),
               const SizedBox(height: 18),
-              const Text(
-                'Бирка грязная или не читается?\nВведите номер вручную.',
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.4,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.neutral600,
-                ),
-              ),
+              const Text('Бирка грязная или не читается?\nВведите номер вручную.',
+                  style: TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w500, color: AppColors.neutral600)),
               const SizedBox(height: 16),
-              const Text(
-                'Номер бирки',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.neutral600,
-                ),
-              ),
+              const Text('Номер бирки',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.neutral600)),
               const SizedBox(height: 8),
               _buildInput(),
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.errorText,
-                    ),
-                  ),
+                  child: Text(_error!,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.errorText)),
                 ),
               const SizedBox(height: 16),
               PrimaryButton(
@@ -273,9 +243,7 @@ class _ScanScreenState extends State<ScanScreen>
               const SizedBox(height: 18),
               const _OrDivider(text: 'или проверьте всё стадо'),
               const SizedBox(height: 18),
-              _HerdRoundButton(
-                onTap: () => _snack('Обход стада появится позже.'),
-              ), // TODO: режим обхода стада
+              _HerdRoundButton(onTap: () => _snack('Обход стада появится позже.')), // TODO: режим обхода стада
               const SizedBox(height: 14),
               const _TipCard(),
             ],
@@ -292,10 +260,7 @@ class _ScanScreenState extends State<ScanScreen>
       decoration: BoxDecoration(
         color: AppColors.neutral0,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: _error != null ? AppColors.errorText : AppColors.neutral200,
-          width: 1.5,
-        ),
+        border: Border.all(color: _error != null ? AppColors.errorText : AppColors.neutral200, width: 1.5),
       ),
       child: Row(
         children: [
@@ -308,26 +273,15 @@ class _ScanScreenState extends State<ScanScreen>
               enableSuggestions: false,
               onChanged: (_) => setState(() => _error = null),
               onSubmitted: (_) => _find(),
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.neutral900,
-              ),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.neutral900),
               decoration: const InputDecoration.collapsed(
                 hintText: 'KZ 02 0000 0007',
-                hintStyle: TextStyle(
-                  color: AppColors.neutral400,
-                  fontWeight: FontWeight.w600,
-                ),
+                hintStyle: TextStyle(color: AppColors.neutral400, fontWeight: FontWeight.w600),
               ),
             ),
           ),
           const SizedBox(width: 8),
-          const Icon(
-            Icons.keyboard_outlined,
-            size: 22,
-            color: AppColors.neutral400,
-          ),
+          const Icon(Icons.keyboard_outlined, size: 22, color: AppColors.neutral400),
         ],
       ),
     );
@@ -353,10 +307,7 @@ class _ScanScreenState extends State<ScanScreen>
   }
 
   /// cam == null — камера выключена (другая вкладка, открыта карточка, приложение свёрнуто).
-  Widget _buildCameraStack(
-    MobileScannerController? cam,
-    MobileScannerState? state,
-  ) {
+  Widget _buildCameraStack(MobileScannerController? cam, MobileScannerState? state) {
     final unavailable = state?.error != null;
     final running = (state?.isRunning ?? false) && !unavailable;
 
@@ -398,29 +349,19 @@ class _ScanScreenState extends State<ScanScreen>
               );
               return Stack(
                 children: [
-                  Positioned.fill(
-                    child: CustomPaint(painter: _FramePainter(frame)),
-                  ),
+                  Positioned.fill(child: CustomPaint(painter: _FramePainter(frame))),
                   AnimatedBuilder(
                     animation: _lineAnim,
                     builder: (_, __) => Positioned(
                       left: frame.left + 10,
                       width: frame.width - 20,
-                      top:
-                          frame.top +
-                          10 +
-                          (frame.height - 22) * _lineAnim.value,
+                      top: frame.top + 10 + (frame.height - 22) * _lineAnim.value,
                       child: Container(
                         height: 2,
                         decoration: BoxDecoration(
                           color: AppColors.green200,
                           borderRadius: BorderRadius.circular(2),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.green200.withAlpha(150),
-                              blurRadius: 8,
-                            ),
-                          ],
+                          boxShadow: [BoxShadow(color: AppColors.green200.withAlpha(150), blurRadius: 8)],
                         ),
                       ),
                     ),
@@ -436,20 +377,14 @@ class _ScanScreenState extends State<ScanScreen>
             child: Text(
               'Наведите камеру на штрихкод бирки',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
-              ),
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
             ),
           ),
         ],
         Positioned(
           left: 12,
           top: 12,
-          child: _DarkChip(
-            text: running ? 'КАМЕРА ВКЛЮЧЕНА' : 'КАМЕРА ВЫКЛЮЧЕНА',
-          ),
+          child: _DarkChip(text: running ? 'КАМЕРА ВКЛЮЧЕНА' : 'КАМЕРА ВЫКЛЮЧЕНА'),
         ),
         Positioned(
           right: 12,
@@ -460,9 +395,7 @@ class _ScanScreenState extends State<ScanScreen>
               width: 36,
               height: 36,
               decoration: BoxDecoration(
-                color: _torchOn
-                    ? AppColors.green200
-                    : Colors.black.withAlpha(110),
+                color: _torchOn ? AppColors.green200 : Colors.black.withAlpha(110),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Icon(
@@ -487,19 +420,9 @@ class _DarkChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.black.withAlpha(110),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.6,
-          color: Colors.white,
-        ),
-      ),
+      decoration: BoxDecoration(color: Colors.black.withAlpha(110), borderRadius: BorderRadius.circular(10)),
+      child: Text(text,
+          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: Colors.white)),
     );
   }
 }
@@ -524,24 +447,13 @@ class _CameraUnavailable extends StatelessWidget {
         children: [
           Icon(Icons.videocam_off_outlined, size: 34, color: Colors.white),
           SizedBox(height: 10),
-          Text(
-            'Камера недоступна',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-            ),
-          ),
+          Text('Камера недоступна',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
           SizedBox(height: 6),
           Text(
             'Разрешите доступ к камере в настройках телефона или введите номер бирки вручную.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.35,
-              fontWeight: FontWeight.w500,
-              color: Color(0xCCFFFFFF),
-            ),
+            style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w500, color: Color(0xCCFFFFFF)),
           ),
         ],
       ),
@@ -569,34 +481,22 @@ class _FramePainter extends CustomPainter {
       // левый верхний
       ..moveTo(rect.left, rect.top + len)
       ..lineTo(rect.left, rect.top + r)
-      ..arcToPoint(
-        Offset(rect.left + r, rect.top),
-        radius: const Radius.circular(r),
-      )
+      ..arcToPoint(Offset(rect.left + r, rect.top), radius: const Radius.circular(r))
       ..lineTo(rect.left + len, rect.top)
       // правый верхний
       ..moveTo(rect.right - len, rect.top)
       ..lineTo(rect.right - r, rect.top)
-      ..arcToPoint(
-        Offset(rect.right, rect.top + r),
-        radius: const Radius.circular(r),
-      )
+      ..arcToPoint(Offset(rect.right, rect.top + r), radius: const Radius.circular(r))
       ..lineTo(rect.right, rect.top + len)
       // правый нижний
       ..moveTo(rect.right, rect.bottom - len)
       ..lineTo(rect.right, rect.bottom - r)
-      ..arcToPoint(
-        Offset(rect.right - r, rect.bottom),
-        radius: const Radius.circular(r),
-      )
+      ..arcToPoint(Offset(rect.right - r, rect.bottom), radius: const Radius.circular(r))
       ..lineTo(rect.right - len, rect.bottom)
       // левый нижний
       ..moveTo(rect.left + len, rect.bottom)
       ..lineTo(rect.left + r, rect.bottom)
-      ..arcToPoint(
-        Offset(rect.left, rect.bottom - r),
-        radius: const Radius.circular(r),
-      )
+      ..arcToPoint(Offset(rect.left, rect.bottom - r), radius: const Radius.circular(r))
       ..lineTo(rect.left, rect.bottom - len);
 
     canvas.drawPath(path, paint);
@@ -620,14 +520,7 @@ class _OrDivider extends StatelessWidget {
         const Expanded(child: Divider(height: 1, color: AppColors.neutral200)),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text(
-            text,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: AppColors.neutral600,
-            ),
-          ),
+          child: Text(text, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral600)),
         ),
         const Expanded(child: Divider(height: 1, color: AppColors.neutral200)),
       ],
@@ -654,16 +547,9 @@ class _HerdRoundButton extends StatelessWidget {
         child: const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            AppIcon(AppIcons.qr_code, size: 18, color: AppColors.green700),
+            Icon(Icons.center_focus_strong_outlined, size: 20, color: AppColors.green700),
             SizedBox(width: 10),
-            Text(
-              'Обход стада',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppColors.green800,
-              ),
-            ),
+            Text('Обход стада', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.green800)),
           ],
         ),
       ),
@@ -679,28 +565,16 @@ class _TipCard extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.green100,
-        borderRadius: BorderRadius.circular(18),
-      ),
+      decoration: BoxDecoration(color: AppColors.green100, borderRadius: BorderRadius.circular(18)),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          AppIcon(
-            AppIcons.clipboard_check,
-            size: 20,
-            color: AppColors.green700,
-          ),
+          Icon(Icons.assignment_turned_in_outlined, size: 22, color: AppColors.green700),
           SizedBox(width: 12),
           Expanded(
             child: Text(
               'Сканируйте бирки по очереди. TortTulik сверит стадо, здоровье и ближайшие вакцинации.',
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                fontWeight: FontWeight.w600,
-                color: AppColors.green800,
-              ),
+              style: TextStyle(fontSize: 13, height: 1.4, fontWeight: FontWeight.w600, color: AppColors.green800),
             ),
           ),
         ],

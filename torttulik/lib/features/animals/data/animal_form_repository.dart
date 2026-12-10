@@ -1,4 +1,4 @@
-import 'package:torttulik/core/farm/farm_filter.dart';
+import 'package:torttulik/core/farm_widgets/farm_filter.dart';
 
 import '../../../core/network/api_client.dart';
 import '../domain/animal.dart';

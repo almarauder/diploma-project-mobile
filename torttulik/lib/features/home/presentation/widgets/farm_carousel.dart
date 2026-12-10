@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/farm/farm_scope.dart';
+import '../../../../core/farm_widgets/farm_scope.dart';
 import '../../../../core/theme/app_colors.dart';
 import 'farm_summary_card.dart';
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:torttulik/core/farm/farm_scope.dart';
+import 'package:torttulik/core/farm_widgets/farm_scope.dart';
 import 'package:torttulik/core/sync/sync_queue.dart';
 
 import '../../../core/auth/auth_store.dart';

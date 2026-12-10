@@ -1,4 +1,4 @@
-import '../../../core/farm/farm_filter.dart';
+import '../../../core/farm_widgets/farm_filter.dart';
 import '../../../core/network/api_client.dart';
 import '../../profile/domain/profile_data.dart' show KatoRegion;
 import '../domain/farm_list_item.dart';
