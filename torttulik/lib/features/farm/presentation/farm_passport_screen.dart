@@ -131,7 +131,7 @@ class _FarmPassportScreenState extends State<FarmPassportScreen> {
 
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 30, 20, 12),
+      padding: const EdgeInsets.fromLTRB(8, 20, 20, 12),
       child: Row(
         children: [
           IconButton(

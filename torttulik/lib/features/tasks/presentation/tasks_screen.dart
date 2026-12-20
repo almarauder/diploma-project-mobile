@@ -258,7 +258,7 @@ class _TasksScreenState extends State<TasksScreen> {
 
   Widget _buildHeader() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 30, 20, 14),
+      padding: const EdgeInsets.fromLTRB(8, 20, 20, 14),
       child: Row(
         children: [
           IconButton(

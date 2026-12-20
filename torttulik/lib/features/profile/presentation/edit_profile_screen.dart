@@ -118,7 +118,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           maxHeight: MediaQuery.of(ctx).size.height * 0.7,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 30, 20, 12),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -127,7 +127,7 @@ class _SyncScreenState extends State<SyncScreen> {
             builder: (context, _) => Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 30, 20, 16),
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
                   child: Row(
                     children: [
                       GestureDetector(

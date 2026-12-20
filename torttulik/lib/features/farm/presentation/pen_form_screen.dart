@@ -207,7 +207,7 @@ class _PenFormScreenState extends State<PenFormScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 30, 20, 8),
+                padding: const EdgeInsets.fromLTRB(8, 20, 20, 8),
                 child: Row(
                   children: [
                     IconButton(
