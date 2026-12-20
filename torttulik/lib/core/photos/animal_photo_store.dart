@@ -1,0 +1,76 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Фотографии животных, сохранённые на этом телефоне.
+///
+/// Пока на сервере нет эндпоинта для загрузки файлов, фото хранится локально:
+/// копия снимка лежит в папке приложения, а связь «животное → файл» — в SharedPreferences.
+/// Когда сервер научится принимать фото, отправку можно добавить в [save], а экраны менять не придётся.
+class AnimalPhotoStore extends ChangeNotifier {
+  AnimalPhotoStore._();
+  static final instance = AnimalPhotoStore._();
+
+  static const _prefix = 'animal_photo_';
+
+  final Map<int, String> _paths = {};
+  Future<void>? _loading;
+
+  /// Путь к фото животного или null, если фото нет.
+  String? pathFor(int animalId) => _paths[animalId];
+
+  /// Один раз читает сохранённые связи (файлы, которых уже нет, пропускает).
+  Future<void> ensureLoaded() => _loading ??= _load();
+
+  Future<void> _load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      for (final key in p.getKeys()) {
+        if (!key.startsWith(_prefix)) continue;
+        final id = int.tryParse(key.substring(_prefix.length));
+        final path = p.getString(key);
+        if (id != null && path != null && File(path).existsSync())
+          _paths[id] = path;
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Копирует снимок в папку приложения и привязывает к животному.
+  Future<void> save(int animalId, XFile file) async {
+    await ensureLoaded();
+    final dir = await getApplicationDocumentsDirectory();
+    final folder = Directory('${dir.path}/animal_photos');
+    if (!folder.existsSync()) folder.createSync(recursive: true);
+
+    // новое имя при каждой замене — иначе Flutter покажет старую картинку из кэша
+    final target =
+        '${folder.path}/${animalId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+    await File(file.path).copy(target);
+
+    final old = _paths[animalId];
+    _paths[animalId] = target;
+    final p = await SharedPreferences.getInstance();
+    await p.setString('$_prefix$animalId', target);
+    if (old != null) _deleteQuietly(old);
+    notifyListeners();
+  }
+
+  Future<void> remove(int animalId) async {
+    await ensureLoaded();
+    final old = _paths.remove(animalId);
+    final p = await SharedPreferences.getInstance();
+    await p.remove('$_prefix$animalId');
+    if (old != null) _deleteQuietly(old);
+    notifyListeners();
+  }
+
+  void _deleteQuietly(String path) {
+    try {
+      File(path).deleteSync();
+    } catch (_) {}
+  }
+}

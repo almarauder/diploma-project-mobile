@@ -1,5 +1,3 @@
-import 'package:torttulik/core/farm_widgets/farm_filter.dart';
-
 import '../../../core/network/api_client.dart';
 import '../domain/animal.dart';
 
@@ -32,6 +30,9 @@ class AnimalFormRepository {
   final _api = ApiClient.instance;
   FormRefs? _refs;
 
+  /// id животного, созданного последним вызовом [create] (нужен, чтобы привязать фото).
+  int? lastCreatedId;
+
   List<Map<String, dynamic>> _list(dynamic v) =>
       v is List ? v.cast<Map<String, dynamic>>() : <Map<String, dynamic>>[];
 
@@ -54,12 +55,7 @@ class AnimalFormRepository {
         )
         .catchError((_) => <dynamic>[]);
     final farms = _list(farmsRaw);
-    final farm = farms.isEmpty
-        ? null
-        : farms.firstWhere(
-            (f) => f['id'] == FarmFilter.selectedId,
-            orElse: () => farms.first,
-          );
+    final farm = farms.isEmpty ? null : farms.first;
 
     _refs = FormRefs(
       species: [
@@ -115,8 +111,10 @@ class AnimalFormRepository {
       if (_refs?.katoCode != null) 'kato_code': _refs!.katoCode,
     };
 
+    lastCreatedId = null;
     final created =
         await _api.post('/animals', body: body) as Map<String, dynamic>;
+    lastCreatedId = created['id'] is int ? created['id'] as int : null;
     if (weightKg == null) return true;
 
     try {

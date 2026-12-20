@@ -4,6 +4,10 @@ import 'package:torttulik/core/sync/sync_queue.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 import 'package:torttulik/features/animals/data/animal_pdf.dart';
 
+import 'package:torttulik/core/photos/animal_photo.dart';
+import 'package:torttulik/core/photos/animal_photo_picker.dart';
+import 'package:torttulik/core/photos/animal_photo_store.dart';
+
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_ru.dart';
@@ -449,9 +453,21 @@ class _Photo extends StatelessWidget {
 
   final AnimalDetails d;
 
+  Future<void> _change(BuildContext context) async {
+    final r = await pickAnimalPhoto(
+      context,
+      hasPhoto: AnimalPhotoStore.instance.pathFor(d.id) != null,
+    );
+    if (r == null) return;
+    if (r.remove) {
+      await AnimalPhotoStore.instance.remove(d.id);
+    } else if (r.file != null) {
+      await AnimalPhotoStore.instance.save(d.id, r.file!);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final url = d.photoUrl;
     const placeholder = ImagePlaceholder(
       label: 'ФОТО',
       iconSize: 36,
@@ -464,35 +480,35 @@ class _Photo extends StatelessWidget {
       AnimalStatus.needsVaccination => AppColors.warningText,
     };
 
-    return AspectRatio(
-      aspectRatio: 1.8,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (url != null && url.isNotEmpty)
-              Image.network(
-                url,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => placeholder,
-              )
-            else
-              placeholder,
-            Positioned(
-              left: 12,
-              bottom: 12,
-              child: _PhotoChip(text: d.status.label, color: statusBg),
-            ),
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: _PhotoChip(
-                text: d.shortTag,
-                color: AppColors.green900.withAlpha(170),
+    return GestureDetector(
+      onTap: () => _change(context),
+      child: AspectRatio(
+        aspectRatio: 1.8,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimalPhoto(
+                animalId: d.id,
+                url: d.photoUrl,
+                placeholder: placeholder,
               ),
-            ),
-          ],
+              Positioned(
+                left: 12,
+                bottom: 12,
+                child: _PhotoChip(text: d.status.label, color: statusBg),
+              ),
+              Positioned(
+                right: 12,
+                bottom: 12,
+                child: _PhotoChip(
+                  text: d.shortTag,
+                  color: AppColors.green900.withAlpha(170),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -547,13 +563,11 @@ class _CompactSummary extends StatelessWidget {
           child: SizedBox(
             width: 56,
             height: 64,
-            child: (url != null && url.isNotEmpty)
-                ? Image.network(
-                    url,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => placeholder,
-                  )
-                : placeholder,
+            child: AnimalPhoto(
+              animalId: d.id,
+              url: url,
+              placeholder: placeholder,
+            ),
           ),
         ),
         const SizedBox(width: 14),

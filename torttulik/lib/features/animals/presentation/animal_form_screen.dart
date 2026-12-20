@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'dart:io';
+import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
-import 'package:torttulik/core/farm_widgets/farm_filter.dart';
+import 'package:torttulik/core/photos/animal_photo_picker.dart';
+import 'package:torttulik/core/photos/animal_photo_store.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
@@ -33,6 +36,7 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
   Sex? _sex;
   DateTime? _birth;
   bool _healthy = true;
+  XFile? _photo; // снимок, выбранный для нового животного
 
   List<_PenOption> _pens = const [];
   _PenOption? _pen;
@@ -116,8 +120,6 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
         final id = p['id'];
         if (id is! int) continue;
         final farmKey = '${p['farm_id']}';
-        final sel = FarmFilter.selectedId;
-        if (sel != null && '${p['farm_id']}' != '$sel') continue;
 
         final name = (p['name'] as String?)?.trim().isNotEmpty == true
             ? (p['name'] as String).trim()
@@ -165,6 +167,12 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
     if (picked != null && mounted) setState(() => _birth = picked);
   }
 
+  Future<void> _choosePhoto() async {
+    final r = await pickAnimalPhoto(context, hasPhoto: _photo != null);
+    if (r == null || !mounted) return;
+    setState(() => _photo = r.remove ? null : r.file);
+  }
+
   void _soon(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
@@ -198,11 +206,23 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
         ownerId: _refs?.ownerId,
         penId: _pen?.id,
       );
+      // фото привязываем к только что созданному животному
+      var photoSaved = true;
+      final newId = _repo.lastCreatedId;
+      if (_photo != null && newId != null) {
+        try {
+          await AnimalPhotoStore.instance.save(newId, _photo!);
+        } catch (_) {
+          photoSaved = false;
+        }
+      }
       if (!mounted) return;
       _soon(
-        weightSaved
-            ? 'Животное добавлено'
-            : 'Животное добавлено, но вес сохранить не удалось.',
+        !weightSaved
+            ? 'Животное добавлено, но вес сохранить не удалось.'
+            : !photoSaved
+            ? 'Животное добавлено, но фото сохранить не удалось.'
+            : 'Животное добавлено',
       );
       context.pop(true); // true — список нужно обновить
     } on ApiException catch (e) {
@@ -322,8 +342,7 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
         children: [
           // ── Фото ──
           GestureDetector(
-            // TODO: выбор и загрузка фото — в backend пока нет эндпоинта для загрузки файлов
-            onTap: () => _soon('Загрузка фото появится позже.'),
+            onTap: _choosePhoto,
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -343,36 +362,48 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 52,
-                    height: 52,
-                    decoration: BoxDecoration(
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      width: 52,
+                      height: 52,
                       color: Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const AppIcon(
-                      AppIcons.camera,
-                      size: 20,
-                      color: AppColors.green700,
+                      alignment: Alignment.center,
+                      child: _photo != null
+                          ? Image.file(
+                              File(_photo!.path),
+                              width: 52,
+                              height: 52,
+                              fit: BoxFit.cover,
+                            )
+                          : const AppIcon(
+                              AppIcons.camera,
+                              size: 20,
+                              color: AppColors.green700,
+                            ),
                     ),
                   ),
                   const SizedBox(width: 14),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Добавить фотографию',
-                          style: TextStyle(
+                          _photo == null
+                              ? 'Добавить фотографию'
+                              : 'Фото выбрано',
+                          style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
                         ),
-                        SizedBox(height: 3),
+                        const SizedBox(height: 3),
                         Text(
-                          'Чтобы быстрее узнавать животное',
-                          style: TextStyle(
+                          _photo == null
+                              ? 'Чтобы быстрее узнавать животное'
+                              : 'Нажмите, чтобы заменить или удалить',
+                          style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                             color: Color(0xCCFFFFFF),
@@ -381,7 +412,11 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
                       ],
                     ),
                   ),
-                  const Icon(Icons.add, size: 22, color: Colors.white),
+                  Icon(
+                    _photo == null ? Icons.add : Icons.edit_outlined,
+                    size: 22,
+                    color: Colors.white,
+                  ),
                 ],
               ),
             ),
