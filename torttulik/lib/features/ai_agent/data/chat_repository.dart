@@ -3,6 +3,14 @@ import '../../../core/network/api_upload.dart';
 import '../domain/chat_attachment.dart';
 import '../domain/chat_models.dart';
 
+/// Сервер просит согласие пользователя на обработку данных ИИ (403 consent_required).
+class ConsentRequiredException implements Exception {
+  const ConsentRequiredException();
+
+  @override
+  String toString() => 'Нужно согласие на обработку данных ИИ.';
+}
+
 class ChatRepository {
   final _api = ApiClient.instance;
 
@@ -17,14 +25,27 @@ class ChatRepository {
       v is String ? DateTime.tryParse(v)?.toLocal() : null;
 
   /// POST /chat/messages. Без conversation_id сервер создаёт новый диалог.
-  Future<ChatReply> send({int? conversationId, required String text}) async {
-    final r = await _api.post(
-      '/chat/messages',
-      body: {
-        if (conversationId != null) 'conversation_id': conversationId,
-        'text': text,
-      },
-    );
+  ///
+  /// Шаг 2 для сообщений с файлами: [attachmentIds] — id, полученные из [uploadAttachment].
+  Future<ChatReply> send({
+    int? conversationId,
+    required String text,
+    List<int> attachmentIds = const [],
+  }) async {
+    final Object? r;
+    try {
+      r = await _api.post(
+        '/chat/messages',
+        body: {
+          if (conversationId != null) 'conversation_id': conversationId,
+          'text': text,
+          if (attachmentIds.isNotEmpty) 'attachment_ids': attachmentIds,
+        },
+      );
+    } on ApiException catch (e) {
+      _throwIfConsent(e);
+      rethrow;
+    }
     final j = (r as Map).cast<String, dynamic>();
 
     return ChatReply(
@@ -41,39 +62,52 @@ class ChatRepository {
     );
   }
 
-  /// Сообщение с файлами: POST /chat/messages/upload (multipart). Без файлов — обычное [send].
-  Future<ChatReply> sendWithFiles({
-    int? conversationId,
-    required String text,
-    required List<ChatAttachment> files,
-  }) async {
-    if (files.isEmpty) return send(conversationId: conversationId, text: text);
-
-    final r = await ApiUpload.postFiles(
-      '/chat/messages/upload',
-      fields: {
-        if (conversationId != null) 'conversation_id': '$conversationId',
-        'text': text,
-      },
-      files: [
-        for (final f in files)
-          (field: 'files', filePath: f.path, filename: f.name),
-      ],
-    );
-    final j = (r as Map).cast<String, dynamic>();
-
-    return ChatReply(
-      conversationId: j['conversation_id'] as int,
-      reply: (j['reply'] as String?) ?? '',
-      actions: [
-        for (final a in _list(j['pending_actions']))
-          PendingAction(
-            id: a['id'] as int,
-            action: (a['action'] as String?) ?? '',
-            summary: (a['summary'] as String?) ?? 'Подтвердите действие',
+  /// Шаг 1. POST /chat/attachments (multipart, поле file) — загрузить файл, получить его id.
+  Future<int> uploadAttachment(ChatAttachment f) async {
+    try {
+      final r = await ApiUpload.postFiles(
+        '/chat/attachments',
+        files: [
+          (
+            field: 'file',
+            filePath: f.path,
+            filename: f.name,
+            contentType: f.mimeType,
           ),
-      ],
-    );
+        ],
+      );
+      final id = r is Map ? r['id'] : null;
+      if (id is! int) throw ApiException('Сервер не вернул id файла.');
+      return id;
+    } on ApiException catch (e) {
+      _throwIfConsent(e);
+      switch (e.statusCode) {
+        case 413:
+          throw ApiException('Файл больше 10 МБ.', statusCode: 413);
+        case 400:
+        case 415:
+          throw ApiException(
+            'Формат файла не поддерживается.',
+            statusCode: e.statusCode,
+          );
+      }
+      rethrow;
+    }
+  }
+
+  /// Пользователь согласился на обработку данных ИИ.
+  /// ВНИМАНИЕ: адрес — предположение, уточните у автора бэкенда, как сохраняется согласие.
+  static const _consentPath = '/chat/consent';
+
+  Future<void> grantConsent() async {
+    await _api.post(_consentPath, body: {'accepted': true});
+  }
+
+  /// Нужно согласие пользователя на обработку данных ИИ: сервер отвечает 403 consent_required.
+  void _throwIfConsent(ApiException e) {
+    if (e.statusCode == 403 && e.message.contains('consent_required')) {
+      throw const ConsentRequiredException();
+    }
   }
 
   /// GET /chat/conversations — список диалогов (новые сверху).

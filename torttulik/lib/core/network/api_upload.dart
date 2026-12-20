@@ -2,13 +2,19 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 
 import '../auth/auth_store.dart';
 import 'api_client.dart';
 import 'api_config.dart';
 
-/// Один файл для загрузки: поле формы, путь на телефоне и имя, под которым он уйдёт на сервер.
-typedef UploadFile = ({String field, String filePath, String filename});
+/// Один файл для загрузки: поле формы, путь на телефоне, имя и тип (MIME), под которыми он уйдёт на сервер.
+typedef UploadFile = ({
+  String field,
+  String filePath,
+  String filename,
+  String? contentType,
+});
 
 /// Отправка файлов (multipart/form-data). Токен и обновление при 401 — как в [ApiClient].
 class ApiUpload {
@@ -37,6 +43,9 @@ class ApiUpload {
             f.field,
             f.filePath,
             filename: f.filename,
+            contentType: f.contentType == null
+                ? null
+                : MediaType.parse(f.contentType!),
           ),
         );
       }
@@ -74,7 +83,13 @@ class ApiUpload {
   static String? _detail(http.Response res) {
     try {
       final j = jsonDecode(utf8.decode(res.bodyBytes));
-      if (j is Map && j['detail'] is String) return j['detail'] as String;
+      if (j is Map) {
+        final d = j['detail'];
+        if (d is String) return d;
+        // detail бывает объектом: {"code": "consent_required", "message": "..."}
+        if (d is Map)
+          return (d['code'] ?? d['message'] ?? jsonEncode(d)).toString();
+      }
     } catch (_) {}
     return null;
   }

@@ -252,16 +252,19 @@ class _Tile extends StatelessWidget {
   }
 }
 
-/// Полоса прикреплённых файлов над полем ввода (с кнопкой «убрать»).
+/// Полоса прикреплённых файлов над полем ввода: пока файл грузится — крутится индикатор,
+/// при ошибке — красная плашка с «Повторить», у каждого есть кнопка «убрать».
 class AttachmentStrip extends StatelessWidget {
   const AttachmentStrip({
     super.key,
     required this.files,
     required this.onRemove,
+    required this.onRetry,
   });
 
   final List<ChatAttachment> files;
   final ValueChanged<int> onRemove;
+  final ValueChanged<int> onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -274,13 +277,18 @@ class AttachmentStrip extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
           final f = files[i];
+          final failed = f.error != null;
           return Container(
             width: 190,
             padding: const EdgeInsets.fromLTRB(8, 8, 4, 8),
             decoration: BoxDecoration(
-              color: AppColors.neutral0,
+              color: failed ? AppColors.errorBg : AppColors.neutral0,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.green200),
+              border: Border.all(
+                color: failed
+                    ? AppColors.errorText.withAlpha(90)
+                    : AppColors.green200,
+              ),
             ),
             child: Row(
               children: [
@@ -291,7 +299,16 @@ class AttachmentStrip extends StatelessWidget {
                     height: 44,
                     color: AppColors.green50,
                     alignment: Alignment.center,
-                    child: f.isImage
+                    child: f.uploading
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              color: AppColors.green700,
+                            ),
+                          )
+                        : f.isImage
                         ? Image.file(
                             File(f.path),
                             width: 44,
@@ -326,14 +343,30 @@ class AttachmentStrip extends StatelessWidget {
                           color: AppColors.neutral900,
                         ),
                       ),
-                      Text(
-                        f.sizeText,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.neutral600,
+                      if (failed)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onRetry(i),
+                          child: Text(
+                            '${f.error} · Повторить',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.errorText,
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          f.uploading ? 'Загрузка…' : f.sizeText,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.neutral600,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),

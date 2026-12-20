@@ -67,7 +67,104 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
       context,
       alreadyHave: _files.length,
     );
-    if (added.isNotEmpty && mounted) setState(() => _files.addAll(added));
+    if (added.isEmpty || !mounted) return;
+    setState(() => _files.addAll(added));
+    for (final f in added) {
+      _upload(
+        f,
+      ); // шаг 1: файлы сразу уходят на сервер, пока человек пишет текст
+    }
+  }
+
+  /// Шаг 1: POST /chat/attachments. Когда придёт id, файл готов к отправке вместе с сообщением.
+  Future<void> _upload(ChatAttachment f) async {
+    setState(() {
+      f.uploading = true;
+      f.error = null;
+    });
+    var consent = false;
+    try {
+      f.serverId = await _repo.uploadAttachment(f);
+    } on ConsentRequiredException {
+      f.error = 'Нужно согласие';
+      consent = true;
+    } on ApiException catch (e) {
+      f.error = e.message;
+    } catch (_) {
+      f.error = 'Не удалось загрузить';
+    } finally {
+      f.uploading = false;
+    }
+    if (!mounted) return;
+    setState(() {});
+    if (consent) _askConsent();
+  }
+
+  /// Файлы ещё грузятся или загрузка не удалась — отправлять нельзя.
+  bool get _filesReady => _files.every((f) => f.ready);
+
+  /// Сервер просит согласие на обработку данных ИИ (403 consent_required).
+  Future<void> _askConsent() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.neutral0,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text(
+          'Согласие на обработку данных',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: AppColors.neutral900,
+          ),
+        ),
+        content: const Text(
+          'Чтобы ИИ-агент мог разбирать ваши файлы, нужно согласие на обработку этих данных искусственным интеллектом.',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral600,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Отмена',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.neutral600,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Согласен',
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: AppColors.green700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    try {
+      await _repo.grantConsent();
+    } on ApiException catch (e) {
+      _snack(e.message);
+      return;
+    } catch (_) {
+      _snack('Не удалось сохранить согласие.');
+      return;
+    }
+    // согласие есть — повторяем загрузку файлов, которые не прошли
+    for (final f in List.of(_files)) {
+      if (f.error != null) _upload(f);
+    }
   }
 
   /// [retry] — повторная отправка сообщения, которое не ушло (с теми же файлами).
@@ -75,6 +172,10 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
     final text = (retry?.text ?? _input.text).trim();
     final files = List<ChatAttachment>.of(retry?.attachments ?? _files);
     if ((text.isEmpty && files.isEmpty) || _sending) return;
+    if (retry == null && !_filesReady) {
+      _snack('Дождитесь загрузки файлов.');
+      return;
+    }
 
     final epoch = _epoch;
     final userMessage = ChatMessage(
@@ -94,10 +195,11 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
     _scrollDown();
 
     try {
-      final r = await _repo.sendWithFiles(
+      // шаг 2: само сообщение вместе с id загруженных файлов
+      final r = await _repo.send(
         conversationId: _conversationId,
-        text: text,
-        files: files,
+        text: text.isEmpty ? 'Посмотри вложения.' : text,
+        attachmentIds: [for (final f in files) f.serverId!],
       );
       if (!mounted || epoch != _epoch) return;
       setState(() {
@@ -110,6 +212,13 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
           ),
         );
       });
+    } on ConsentRequiredException {
+      if (mounted && epoch == _epoch) {
+        setState(
+          () => _fail(userMessage, 'Нужно согласие на обработку данных'),
+        );
+        _askConsent();
+      }
     } on ApiException catch (e) {
       if (mounted && epoch == _epoch) {
         setState(() => _fail(userMessage, e.message));
@@ -351,13 +460,16 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
                   child: AttachmentStrip(
                     files: _files,
                     onRemove: (i) => setState(() => _files.removeAt(i)),
+                    onRetry: (i) => _upload(_files[i]),
                   ),
                 ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: ChatInputBar(
                   controller: _input,
-                  canSend: _input.text.trim().isNotEmpty || _files.isNotEmpty,
+                  canSend:
+                      (_input.text.trim().isNotEmpty || _files.isNotEmpty) &&
+                      _filesReady,
                   sending: _sending,
                   onChanged: (_) => setState(() {}),
                   onSend: _send,
