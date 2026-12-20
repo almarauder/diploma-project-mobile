@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -34,7 +35,13 @@ class ChatWelcome extends StatelessWidget {
                 ),
               ],
             ),
-            child: const Icon(Icons.spa, size: 46, color: Colors.white),
+            child: Center(
+              child: SvgPicture.asset(
+                'assets/images/logo.svg',
+                width: 46,
+                height: 46,
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           Text.rich(
