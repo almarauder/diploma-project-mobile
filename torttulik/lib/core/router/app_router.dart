@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/features/animals/presentation/animal_edit_screen.dart';
 import 'package:torttulik/features/farm/domain/farm_list_item.dart';
 import 'package:torttulik/features/farm/domain/farm_passport.dart';
 import 'package:torttulik/features/farm/presentation/farm_edit_screen.dart';
@@ -143,6 +144,15 @@ final appRouter = GoRouter(
                     animalId:
                         int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
                   ),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (_, state) => AnimalEditScreen(
+                        animalId:
+                            int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -161,6 +171,15 @@ final appRouter = GoRouter(
                     animalId:
                         int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
                   ),
+                  routes: [
+                    GoRoute(
+                      path: 'edit',
+                      builder: (_, state) => AnimalEditScreen(
+                        animalId:
+                            int.tryParse(state.pathParameters['id'] ?? '') ?? 0,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

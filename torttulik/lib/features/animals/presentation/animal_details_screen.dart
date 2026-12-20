@@ -94,8 +94,10 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  void _edit() =>
-      _snack('Редактирование появится позже.'); // TODO: PATCH /animals/{id}
+  Future<void> _edit() async {
+    final saved = await context.push<bool>('/animals/${widget.animalId}/edit');
+    if (saved == true && mounted) _reload();
+  }
 
   Future<void> _export() async {
     final d = _data;
@@ -234,24 +236,6 @@ class _AnimalDetailsScreenState extends State<AnimalDetailsScreen> {
               ],
             ),
           ),
-          // карандаш — только на вкладке «Паспорт», как на макетах
-          if (d != null && _section == _Section.passport)
-            GestureDetector(
-              onTap: _edit,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.neutral100,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const AppIcon(
-                  AppIcons.edit,
-                  size: 20,
-                  color: AppColors.neutral600,
-                ),
-              ),
-            ),
         ],
       ),
     );
