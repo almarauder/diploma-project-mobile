@@ -27,9 +27,10 @@ class ApiUpload {
     String path, {
     Map<String, String> fields = const {},
     required List<UploadFile> files,
+    Map<String, String>? query,
     bool retried = false,
   }) async {
-    final uri = Uri.https(apiHost, path);
+    final uri = Uri.https(apiHost, path, query);
     final token = AuthStore.instance.accessToken;
 
     try {
@@ -56,7 +57,13 @@ class ApiUpload {
       if (res.statusCode == 401 && !retried) {
         final ok = await AuthStore.instance.refresh();
         if (ok)
-          return postFiles(path, fields: fields, files: files, retried: true);
+          return postFiles(
+            path,
+            fields: fields,
+            files: files,
+            query: query,
+            retried: true,
+          );
         if (!AuthStore.instance.isLoggedIn) {
           throw ApiException('Сессия истекла. Войдите снова.', statusCode: 401);
         }

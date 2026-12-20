@@ -652,6 +652,7 @@ class _AnimalEditScreenState extends State<AnimalEditScreen> {
                           ),
 
                           const SizedBox(width: 12),
+
                           const AppIcon(
                             AppIcons.weight,
                             size: 20,

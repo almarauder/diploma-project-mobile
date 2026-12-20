@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:torttulik/core/network/image_url.dart';
 import 'package:torttulik/core/photos/animal_photo_picker.dart';
+import 'package:torttulik/core/photos/photo_uploader.dart';
 import 'package:torttulik/core/photos/profile_photo_store.dart';
 import 'package:torttulik/core/theme/app_colors.dart';
 
@@ -21,7 +23,10 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
   @override
   void initState() {
     super.initState();
-    ProfilePhotoStore.instance.ensureLoaded();
+    // сначала то, что на телефоне, затем узнаём у сервера актуальную ссылку на аватар
+    ProfilePhotoStore.instance.ensureLoaded().then(
+      (_) => ProfilePhotoStore.instance.refreshRemote(),
+    );
   }
 
   @override
@@ -31,13 +36,40 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
     return ListenableBuilder(
       listenable: ProfilePhotoStore.instance,
       builder: (context, _) {
-        final path = ProfilePhotoStore.instance.pathFor(widget.phone);
+        final store = ProfilePhotoStore.instance;
+        final path = store.pathFor(widget.phone);
 
         final placeholder = Icon(
           Icons.person_outline_rounded,
           size: size * 0.46,
           color: AppColors.green800,
         );
+
+        Widget localImage() => path == null
+            ? placeholder
+            : Image.file(
+                File(path),
+                fit: BoxFit.cover,
+                cacheWidth: (size * 3).round(),
+                errorBuilder: (_, __, ___) => placeholder,
+              );
+
+        // фото на сервере важнее снимка с телефона; пока не отправлено или нет сети — снимок с телефона
+        Widget content() {
+          if (store.isDeleted(widget.phone)) return placeholder;
+          if (path != null && store.prefersLocal(widget.phone))
+            return localImage();
+          final remote = resolveImageUrl(store.remoteFor(widget.phone));
+          if (remote.isEmpty) return localImage();
+          return Image.network(
+            remote,
+            fit: BoxFit.cover,
+            cacheWidth: (size * 3).round(),
+            loadingBuilder: (_, child, progress) =>
+                progress == null ? child : localImage(),
+            errorBuilder: (_, __, ___) => localImage(),
+          );
+        }
 
         return Center(
           child: Container(
@@ -49,14 +81,7 @@ class _ProfileAvatarState extends State<ProfileAvatar> {
               color: AppColors.green100,
               border: Border.all(color: AppColors.green200, width: 1.5),
             ),
-            child: path == null
-                ? placeholder
-                : Image.file(
-                    File(path),
-                    fit: BoxFit.cover,
-                    cacheWidth: (size * 3).round(),
-                    errorBuilder: (_, __, ___) => placeholder,
-                  ),
+            child: content(),
           ),
         );
       },
@@ -103,12 +128,21 @@ class _ProfilePhotoCardState extends State<ProfilePhotoCard> {
 
     setState(() => _busy = true);
     try {
-      if (choice.remove) {
-        await store.remove(widget.phone);
-        _snack('Фото профиля удалено.');
-      } else {
-        await store.save(widget.phone, choice.file!);
-        _snack('Фото профиля обновлено.');
+      final result = choice.remove
+          ? await store.remove(widget.phone)
+          : await store.save(widget.phone, choice.file!);
+      final what = choice.remove ? 'удалено' : 'обновлено';
+      switch (result) {
+        case PhotoSync.uploaded:
+          _snack('Фото профиля $what.');
+        case PhotoSync.queued:
+          _snack(
+            'Нет связи: изменение сохранено на телефоне и отправится на сервер позже.',
+          );
+        case PhotoSync.rejected:
+          _snack(
+            'Сервер не принял фото${store.lastError == null ? '' : ': ${store.lastError}'}',
+          );
       }
     } catch (_) {
       _snack('Не удалось сохранить фото.');
