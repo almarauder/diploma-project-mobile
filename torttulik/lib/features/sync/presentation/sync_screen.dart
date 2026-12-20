@@ -207,15 +207,18 @@ String _plural(int n, String one, String few, String many) {
   return many;
 }
 
-/// «2 взвешивания и 1 осмотр»
+/// «1 животное, 2 взвешивания и 1 осмотр»
 String _breakdown(SyncQueue q) {
   final parts = <String>[
+    if (q.animals > 0)
+      '${q.animals} ${_plural(q.animals, 'животное', 'животных', 'животных')}',
     if (q.weights > 0)
       '${q.weights} ${_plural(q.weights, 'взвешивание', 'взвешивания', 'взвешиваний')}',
     if (q.inspections > 0)
       '${q.inspections} ${_plural(q.inspections, 'осмотр', 'осмотра', 'осмотров')}',
   ];
-  return parts.join(' и ');
+  if (parts.length <= 1) return parts.join();
+  return '${parts.sublist(0, parts.length - 1).join(', ')} и ${parts.last}';
 }
 
 const _months = [
@@ -490,11 +493,23 @@ class _QueueRow extends StatelessWidget {
   final SyncItem item;
   final VoidCallback onDiscard;
 
-  String get _title => item.kind == SyncKind.weight ? 'Взвешивание' : 'Осмотр';
+  String get _title => switch (item.kind) {
+    SyncKind.weight => 'Взвешивание',
+    SyncKind.inspection => 'Осмотр',
+    SyncKind.animal => 'Новое животное',
+  };
 
-  /// Что именно в очереди: «420 кг, 9 декабря» или название осмотра.
+  /// Что именно в очереди: «420 кг, 9 декабря», название осмотра или бирка животного.
   String? get _detail {
     final b = item.body;
+    if (item.kind == SyncKind.animal) {
+      final tag = b['tag_number'];
+      final name = b['name'];
+      return [
+        if (tag is String && tag.isNotEmpty) tag,
+        if (name is String && name.isNotEmpty) name,
+      ].join(' · ');
+    }
     if (item.kind == SyncKind.weight) {
       final kg = b['weight_kg'];
       final d = DateTime.tryParse('${b['measured_at']}')?.toLocal();

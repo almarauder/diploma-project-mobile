@@ -227,7 +227,9 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
       }
       if (!mounted) return;
       _soon(
-        !weightSaved
+        _repo.lastQueued
+            ? 'Нет связи: животное сохранено на телефоне и отправится, когда появится интернет.'
+            : !weightSaved
             ? 'Животное добавлено, но вес сохранить не удалось.'
             : !photoSaved
             ? 'Животное добавлено, но фото сохранить не удалось.'

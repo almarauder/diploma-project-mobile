@@ -1,11 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/svg.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/chat_models.dart';
+import 'chat_attachment_widgets.dart';
 
 // ───────────────────────── Приветствие ─────────────────────────
 
@@ -21,8 +21,8 @@ class ChatWelcome extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 100,
-            height: 100,
+            width: 84,
+            height: 84,
             decoration: BoxDecoration(
               color: AppColors.green900,
               borderRadius: BorderRadius.circular(20),
@@ -34,14 +34,7 @@ class ChatWelcome extends StatelessWidget {
                 ),
               ],
             ),
-            child: Center(
-              child: SvgPicture.asset(
-                'assets/images/logo.svg',
-                width: 60,
-                height: 60,
-                fit: BoxFit.contain,
-              ),
-            ),
+            child: const Icon(Icons.spa, size: 46, color: Colors.white),
           ),
           const SizedBox(height: 16),
           Text.rich(
@@ -108,14 +101,25 @@ class UserBubble extends StatelessWidget {
                   ),
                 ],
               ),
-              child: Text(
-                message.text,
-                style: const TextStyle(
-                  fontSize: 14,
-                  height: 1.4,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (message.attachments.isNotEmpty)
+                    AttachmentChips(files: message.attachments),
+                  if (message.attachments.isNotEmpty && message.text.isNotEmpty)
+                    const SizedBox(height: 10),
+                  if (message.text.isNotEmpty)
+                    Text(
+                      message.text,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white,
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -182,6 +186,7 @@ class AssistantMessage extends StatelessWidget {
             _IconAction(
               icon: AppIcons.dislike,
               active: message.feedback == -1,
+              activeColor: AppColors.errorText,
               onTap: () => onFeedback(-1),
             ),
           ],
@@ -191,28 +196,41 @@ class AssistantMessage extends StatelessWidget {
   }
 }
 
-class _IconAction extends StatelessWidget {
+class _IconAction extends StatefulWidget {
   const _IconAction({
     required this.icon,
     required this.onTap,
     this.active = false,
+    this.activeColor = AppColors.green700,
   });
 
-  final String icon;
+  final String icon; // константа из AppIcons
   final VoidCallback onTap;
   final bool active;
+  final Color activeColor;
+
+  @override
+  State<_IconAction> createState() => _IconActionState();
+}
+
+class _IconActionState extends State<_IconAction> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
+    final lit = widget.active || _pressed;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: onTap,
+      onTap: widget.onTap,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
       child: Padding(
         padding: const EdgeInsets.only(right: 14, top: 2, bottom: 2),
         child: AppIcon(
-          icon,
+          widget.icon,
           size: 19,
-          color: active ? AppColors.green700 : AppColors.neutral400,
+          color: lit ? widget.activeColor : AppColors.neutral400,
         ),
       ),
     );

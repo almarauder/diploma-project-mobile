@@ -73,6 +73,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _refresh() async {
+    FarmScope.instance.load(
+      force: true,
+    ); // обновить числа на карточках хозяйств
     try {
       final d = await _repo.load();
       if (mounted) setState(() => _data = d);
@@ -253,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: HealthStatCard(
               value: d.needCheck,
-              label: 'Болен',
+              label: 'Нужен осмотр',
               icon: AppIcons.stethoscope,
               valueColor: AppColors.warningText,
             ),

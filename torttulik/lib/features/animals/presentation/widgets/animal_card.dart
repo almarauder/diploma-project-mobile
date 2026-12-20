@@ -14,6 +14,9 @@ class AnimalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // отрицательный id — животное создано без интернета и ещё не отправлено на сервер
+    final pending = (int.tryParse('${animal.id}') ?? 1) < 0;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -76,7 +79,14 @@ class AnimalCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  _StatusChip(status: animal.status),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _StatusChip(status: animal.status),
+                      if (pending) const _PendingChip(),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -162,6 +172,37 @@ class _StatusChip extends StatelessWidget {
       child: Text(
         status.label,
         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: fg),
+      ),
+    );
+  }
+}
+
+/// Метка «Ждёт отправки» у животного, которое сохранено на телефоне без интернета.
+class _PendingChip extends StatelessWidget {
+  const _PendingChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.warningBg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.schedule, size: 14, color: AppColors.warningText),
+          SizedBox(width: 4),
+          Text(
+            'Ждёт отправки',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AppColors.warningText,
+            ),
+          ),
+        ],
       ),
     );
   }

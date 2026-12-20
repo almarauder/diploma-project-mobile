@@ -4,6 +4,7 @@ import 'package:torttulik/core/farm_widgets/farm_scope.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/sync/sync_queue.dart';
 import '../../../core/theme/app_colors.dart';
 import '../data/animals_repository.dart';
 import '../domain/animal.dart';
@@ -31,28 +32,45 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
 
   List<Animal> get _all => _data?.animals ?? const [];
 
+  // сколько неотправленных животных было в списке при последней загрузке
+  int _pendingShown = 0;
+
   @override
   void initState() {
     super.initState();
     _load();
     FarmScope.instance.addListener(_onFarmChanged);
-  }
-
-  void _onFarmChanged() {
-    if (!mounted) return;
-    _filters = const AnimalFilters();
-    _refresh();
+    SyncQueue.instance.addListener(_onQueueChanged);
   }
 
   @override
   void dispose() {
     FarmScope.instance.removeListener(_onFarmChanged);
+    SyncQueue.instance.removeListener(_onQueueChanged);
     super.dispose();
+  }
+
+  int? _lastFarm = FarmScope.instance.selectedId;
+
+  void _onFarmChanged() {
+    if (!mounted) return;
+    // списки обновляем только при смене хозяйства; изменение чисел на карточке не в счёт
+    final id = FarmScope.instance.selectedId;
+    if (id == _lastFarm) return;
+    _lastFarm = id;
+    _filters = const AnimalFilters(); // фильтры прошлого хозяйства не нужны
+    _refresh();
+  }
+
+  /// Очередь изменилась (животное отправлено на сервер или убрано) — обновляем список.
+  void _onQueueChanged() {
+    if (mounted && SyncQueue.instance.animals != _pendingShown) _refresh();
   }
 
   Future<void> _load() async {
     try {
-      final d = await _repo.load();
+      final d = await _repo.load(includePending: true);
+      _pendingShown = SyncQueue.instance.animals;
       if (!mounted) return;
       setState(() {
         _data = d;
@@ -76,8 +94,12 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
   }
 
   Future<void> _refresh() async {
+    FarmScope.instance.load(
+      force: true,
+    ); // числа на карточках хозяйств на главной
     try {
-      final d = await _repo.load();
+      final d = await _repo.load(includePending: true);
+      _pendingShown = SyncQueue.instance.animals;
       if (mounted) setState(() => _data = d);
     } catch (_) {
       if (mounted) {
@@ -129,6 +151,17 @@ class _AnimalsScreenState extends State<AnimalsScreen> {
   }
 
   Future<void> _openAnimal(Animal a) async {
+    // отрицательный id — животное создано без интернета и ещё не на сервере
+    if ((int.tryParse('${a.id}') ?? 1) < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Животное ещё не отправлено на сервер. Карточка откроется после синхронизации.',
+          ),
+        ),
+      );
+      return;
+    }
     await context.push('/animals/${a.id}');
     if (mounted) _refresh();
   }

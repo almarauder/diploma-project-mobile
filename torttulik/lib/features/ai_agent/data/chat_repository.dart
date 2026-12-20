@@ -1,4 +1,6 @@
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_upload.dart';
+import '../domain/chat_attachment.dart';
 import '../domain/chat_models.dart';
 
 class ChatRepository {
@@ -22,6 +24,41 @@ class ChatRepository {
         if (conversationId != null) 'conversation_id': conversationId,
         'text': text,
       },
+    );
+    final j = (r as Map).cast<String, dynamic>();
+
+    return ChatReply(
+      conversationId: j['conversation_id'] as int,
+      reply: (j['reply'] as String?) ?? '',
+      actions: [
+        for (final a in _list(j['pending_actions']))
+          PendingAction(
+            id: a['id'] as int,
+            action: (a['action'] as String?) ?? '',
+            summary: (a['summary'] as String?) ?? 'Подтвердите действие',
+          ),
+      ],
+    );
+  }
+
+  /// Сообщение с файлами: POST /chat/messages/upload (multipart). Без файлов — обычное [send].
+  Future<ChatReply> sendWithFiles({
+    int? conversationId,
+    required String text,
+    required List<ChatAttachment> files,
+  }) async {
+    if (files.isEmpty) return send(conversationId: conversationId, text: text);
+
+    final r = await ApiUpload.postFiles(
+      '/chat/messages/upload',
+      fields: {
+        if (conversationId != null) 'conversation_id': '$conversationId',
+        'text': text,
+      },
+      files: [
+        for (final f in files)
+          (field: 'files', filePath: f.path, filename: f.name),
+      ],
     );
     final j = (r as Map).cast<String, dynamic>();
 

@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/auth/auth_store.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../data/chat_repository.dart';
+import '../domain/chat_attachment.dart';
 import '../domain/chat_format.dart';
 import '../domain/chat_models.dart';
+import 'widgets/chat_attachment_widgets.dart';
 import 'widgets/chat_widgets.dart';
 import 'widgets/conversations_sheet.dart';
 
@@ -24,6 +27,8 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
   final _scroll = ScrollController();
 
   final List<ChatMessage> _messages = [];
+  final List<ChatAttachment> _files =
+      []; // прикреплено к сообщению, которое ещё не отправлено
   int? _conversationId;
   bool _sending = false;
   bool _loadingHistory = false;
@@ -56,22 +61,44 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
     });
   }
 
-  Future<void> _send([String? retryText]) async {
-    final text = (retryText ?? _input.text).trim();
-    if (text.isEmpty || _sending) return;
+  Future<void> _attach() async {
+    FocusScope.of(context).unfocus();
+    final added = await AttachmentPicker.pick(
+      context,
+      alreadyHave: _files.length,
+    );
+    if (added.isNotEmpty && mounted) setState(() => _files.addAll(added));
+  }
+
+  /// [retry] — повторная отправка сообщения, которое не ушло (с теми же файлами).
+  Future<void> _send([ChatMessage? retry]) async {
+    final text = (retry?.text ?? _input.text).trim();
+    final files = List<ChatAttachment>.of(retry?.attachments ?? _files);
+    if ((text.isEmpty && files.isEmpty) || _sending) return;
 
     final epoch = _epoch;
-    final userMessage = ChatMessage(role: ChatRole.user, text: text);
+    final userMessage = ChatMessage(
+      role: ChatRole.user,
+      text: text,
+      attachments: files,
+    );
 
     setState(() {
       _messages.add(userMessage);
       _sending = true;
-      if (retryText == null) _input.clear();
+      if (retry == null) {
+        _input.clear();
+        _files.clear();
+      }
     });
     _scrollDown();
 
     try {
-      final r = await _repo.send(conversationId: _conversationId, text: text);
+      final r = await _repo.sendWithFiles(
+        conversationId: _conversationId,
+        text: text,
+        files: files,
+      );
       if (!mounted || epoch != _epoch) return;
       setState(() {
         _conversationId = r.conversationId;
@@ -84,11 +111,13 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
         );
       });
     } on ApiException catch (e) {
-      if (mounted && epoch == _epoch)
+      if (mounted && epoch == _epoch) {
         setState(() => _fail(userMessage, e.message));
+      }
     } catch (_) {
-      if (mounted && epoch == _epoch)
+      if (mounted && epoch == _epoch) {
         setState(() => _fail(userMessage, 'Не удалось отправить'));
+      }
     } finally {
       if (mounted && epoch == _epoch) setState(() => _sending = false);
       if (mounted) _scrollDown();
@@ -103,7 +132,7 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
   void _retry(ChatMessage m) {
     if (_sending) return;
     setState(() => _messages.remove(m));
-    _send(m.text);
+    _send(m);
   }
 
   void _newDialog() {
@@ -111,6 +140,7 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
     setState(() {
       _epoch++;
       _messages.clear();
+      _files.clear();
       _conversationId = null;
       _sending = false;
       _loadingHistory = false;
@@ -152,6 +182,22 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
   Future<void> _copy(ChatMessage m) async {
     await Clipboard.setData(ClipboardData(text: m.text));
     _snack('Ответ скопирован');
+  }
+
+  Future<void> _share(ChatMessage m) async {
+    // на iPad меню «Поделиться» привязывается к месту на экране
+    final box = context.findRenderObject() as RenderBox?;
+    try {
+      await Share.share(
+        m.text,
+        subject: 'Ответ ИИ-агента TortTulik',
+        sharePositionOrigin: box == null
+            ? null
+            : box.localToGlobal(Offset.zero) & box.size,
+      );
+    } catch (_) {
+      _snack('Не удалось открыть меню «Поделиться».');
+    }
   }
 
   void _feedback(ChatMessage m, int value) {
@@ -240,6 +286,7 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
       _loadingHistory = true;
       _sending = false;
       _messages.clear();
+      _files.clear();
       _conversationId = c.id;
     });
 
@@ -298,17 +345,23 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
             children: [
               _buildHeader(),
               Expanded(child: _buildContent()),
+              if (_files.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: AttachmentStrip(
+                    files: _files,
+                    onRemove: (i) => setState(() => _files.removeAt(i)),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: ChatInputBar(
                   controller: _input,
-                  canSend: _input.text.trim().isNotEmpty,
+                  canSend: _input.text.trim().isNotEmpty || _files.isNotEmpty,
                   sending: _sending,
                   onChanged: (_) => setState(() {}),
                   onSend: _send,
-                  onAttach: () => _snack(
-                    'Прикрепление файлов появится позже.',
-                  ), // TODO: вложения
+                  onAttach: _attach,
                 ),
               ),
               const Padding(
@@ -410,9 +463,7 @@ class _AiAgentScreenState extends State<AiAgentScreen> {
         return AssistantMessage(
           message: m,
           onCopy: () => _copy(m),
-          onShare: () => _snack(
-            'Отправка ответа появится позже.',
-          ), // TODO: поделиться ответом
+          onShare: () => _share(m),
           onFeedback: (v) => _feedback(m, v),
           onAction: _resolveAction,
         );

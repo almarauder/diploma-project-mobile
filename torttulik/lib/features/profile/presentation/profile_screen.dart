@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:torttulik/core/cache/api_cache.dart';
 import 'package:torttulik/core/farm_widgets/farm_scope.dart';
 import 'package:torttulik/core/sync/sync_queue.dart';
 
@@ -165,6 +166,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     // после выхода роутер сам откроет экран входа (он слушает AuthStore)
     if (ok == true) {
       await SyncQueue.instance.clear();
+      await ApiCache.clear();
       FarmScope.instance.reset();
       await AuthStore.instance.signOut();
     }

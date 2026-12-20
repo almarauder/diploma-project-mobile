@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_store.dart';
+import '../cache/api_cache.dart';
 import '../farm_widgets/farm_filter.dart';
 import 'api_config.dart';
 
@@ -37,13 +38,35 @@ class ApiClient {
         ? FarmFilter.selectedId
         : null;
     if (farmId == null) {
-      return _request('GET', path, query: query, auth: auth);
+      return _getCached(path, query, auth);
     }
 
     // Фильтруем у себя, а не параметром farm_id: сервер при таком параметре
     // выбрасывает записи без хозяйства, и они пропадают из всех списков.
-    final r = await _request('GET', path, query: query, auth: auth);
+    final r = await _getCached(path, query, auth);
     return FarmFilter.filter(r, farmId);
+  }
+
+  /// GET с запасным вариантом: если сети нет, отдаём последний сохранённый ответ.
+  Future<dynamic> _getCached(
+    String path,
+    Map<String, String>? query,
+    bool auth,
+  ) async {
+    if (!ApiCache.applies(path))
+      return _request('GET', path, query: query, auth: auth);
+    try {
+      final r = await _request('GET', path, query: query, auth: auth);
+      ApiCache.put(path, query, r);
+      return r;
+    } on ApiException catch (e) {
+      if (e.statusCode == null) {
+        // statusCode null — до сервера не достучались (нет интернета, таймаут)
+        final c = await ApiCache.read(path, query);
+        if (c.hit) return c.data;
+      }
+      rethrow;
+    }
   }
 
   Future<dynamic> post(String path, {Object? body, bool auth = true}) =>

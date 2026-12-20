@@ -1,3 +1,5 @@
+import 'chat_attachment.dart';
+
 enum ChatRole { user, assistant }
 
 enum ActionState { pending, working, done, cancelled }
@@ -23,11 +25,15 @@ class ChatMessage {
     required this.role,
     required this.text,
     List<PendingAction>? actions,
+    this.attachments = const [],
   }) : actions = actions ?? [];
 
   final ChatRole role;
   final String text;
   final List<PendingAction> actions;
+
+  /// Файлы, прикреплённые к сообщению пользователя (видны только в текущем сеансе).
+  final List<ChatAttachment> attachments;
 
   /// Сообщение пользователя не ушло на сервер.
   bool failed = false;

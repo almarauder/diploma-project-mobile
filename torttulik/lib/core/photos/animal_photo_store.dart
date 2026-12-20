@@ -72,6 +72,19 @@ class AnimalPhotoStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Животное, созданное без интернета, получило настоящий id на сервере:
+  /// переносим фото со временного id на него.
+  Future<void> rekey(int fromId, int toId) async {
+    await ensureLoaded();
+    final path = _paths.remove(fromId);
+    if (path == null) return;
+    _paths[toId] = path;
+    final p = await SharedPreferences.getInstance();
+    await p.remove('$_prefix$fromId');
+    await p.setString('$_prefix$toId', path.split('/').last);
+    notifyListeners();
+  }
+
   Future<void> remove(int animalId) async {
     await ensureLoaded();
     final old = _paths.remove(animalId);

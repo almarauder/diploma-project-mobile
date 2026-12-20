@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../farm_widgets/farm_scope.dart';
 import '../network/api_client.dart';
+import '../photos/animal_photo_store.dart';
 
-enum SyncKind { weight, inspection }
+enum SyncKind { weight, inspection, animal }
 
 /// Одно действие, которое не удалось отправить сразу (например, нет сети).
 class SyncItem {
@@ -16,6 +19,7 @@ class SyncItem {
     required this.body,
     required this.createdAt,
     this.error,
+    this.meta = const {},
   });
 
   final String id;
@@ -24,10 +28,19 @@ class SyncItem {
   final Map<String, dynamic> body;
   final DateTime createdAt;
 
+  /// Служебные данные, которые на сервер не уходят (для нового животного:
+  /// временный id, вес, который нужно отправить следом).
+  final Map<String, dynamic> meta;
+
   /// Причина последней неудачной отправки; null — ещё ждёт отправки.
   String? error;
 
   bool get failed => error != null;
+
+  static const lostConnection = 'Во время отправки пропало соединение.';
+
+  /// Сервер отклонил действие (не сеть): само оно не исправится, повторять автоматически бессмысленно.
+  bool get rejected => failed && error != lostConnection;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -35,6 +48,7 @@ class SyncItem {
     'path': path,
     'body': body,
     'created_at': createdAt.toIso8601String(),
+    if (meta.isNotEmpty) 'meta': meta,
     if (error != null) 'error': error,
   };
 
@@ -51,6 +65,9 @@ class SyncItem {
       body: body.cast<String, dynamic>(),
       createdAt: DateTime.tryParse('${j['created_at']}') ?? DateTime.now(),
       error: j['error'] is String ? j['error'] as String : null,
+      meta: j['meta'] is Map
+          ? (j['meta'] as Map).cast<String, dynamic>()
+          : const {},
     );
   }
 }
@@ -94,6 +111,7 @@ class SyncQueue extends ChangeNotifier {
   int get weights => _items.where((e) => e.kind == SyncKind.weight).length;
   int get inspections =>
       _items.where((e) => e.kind == SyncKind.inspection).length;
+  int get animals => _items.where((e) => e.kind == SyncKind.animal).length;
 
   /// Загружает очередь с телефона (один раз).
   Future<void> load() => _loading ??= _load();
@@ -113,6 +131,7 @@ class SyncQueue extends ChangeNotifier {
       _lastSync = DateTime.tryParse(p.getString(_lastKey) ?? '');
     } catch (_) {}
     notifyListeners();
+    _updateRetry();
   }
 
   Future<void> _save() async {
@@ -131,8 +150,9 @@ class SyncQueue extends ChangeNotifier {
   Future<void> enqueue(
     SyncKind kind,
     String path,
-    Map<String, dynamic> body,
-  ) async {
+    Map<String, dynamic> body, {
+    Map<String, dynamic> meta = const {},
+  }) async {
     await load();
     _items.add(
       SyncItem(
@@ -141,23 +161,61 @@ class SyncQueue extends ChangeNotifier {
         path: path,
         body: body,
         createdAt: DateTime.now(),
+        meta: meta,
       ),
     );
     _online = false;
     notifyListeners();
     await _save();
+    _updateRetry();
   }
 
   Future<void> remove(String id) async {
+    final gone = _items.where((e) => e.id == id).toList();
     _items.removeWhere((e) => e.id == id);
+    // отказались от неотправленного животного — фото, снятое для него, тоже не нужно
+    for (final it in gone) {
+      final temp = it.meta['temp_id'];
+      if (it.kind == SyncKind.animal && temp is int) {
+        await AnimalPhotoStore.instance.remove(temp);
+      }
+    }
     notifyListeners();
     await _save();
+    _updateRetry();
+  }
+
+  // ───────── Автоматическая повторная отправка ─────────
+
+  Timer? _retry;
+
+  /// Пока в очереди есть что отправлять, раз в 30 секунд проверяем связь и отправляем.
+  /// Действия с ошибкой сервера (не сеть) не повторяем — они ждут решения пользователя.
+  void _updateRetry() {
+    final pending = _items.any((e) => !e.rejected);
+    if (pending && _retry == null) {
+      _retry = Timer.periodic(const Duration(seconds: 30), (_) => _autoSync());
+    } else if (!pending) {
+      _retry?.cancel();
+      _retry = null;
+    }
+  }
+
+  Future<void> _autoSync() async {
+    if (_syncing || !_items.any((e) => !e.rejected)) {
+      _updateRetry();
+      return;
+    }
+    if (!await checkOnline()) return;
+    await flush(skipFailed: true);
+    _updateRetry();
   }
 
   /// После выхода из аккаунта очередь чужого пользователя отправлять нельзя.
   Future<void> clear() async {
     _items.clear();
     _lastSync = null;
+    _updateRetry();
     notifyListeners();
     try {
       final p = await SharedPreferences.getInstance();
@@ -187,27 +245,36 @@ class SyncQueue extends ChangeNotifier {
   }
 
   /// Отправляет очередь по порядку. [onlyFailed] — только действия с ошибкой.
-  Future<SyncResult> flush({bool onlyFailed = false}) async {
+  Future<SyncResult> flush({
+    bool onlyFailed = false,
+    bool skipFailed = false,
+  }) async {
     await load();
     if (_syncing) return const SyncResult();
     _syncing = true;
     notifyListeners();
 
     var sent = 0;
+    var sentAnimals = 0;
     var failed = 0;
     var offline = false;
     var expired = false;
 
     for (final it in List.of(_items)) {
       if (onlyFailed && !it.failed) continue;
+      if (skipFailed && it.rejected) continue;
       try {
-        await ApiClient.instance.post(it.path, body: it.body);
+        final response = await ApiClient.instance.post(it.path, body: it.body);
+        if (it.kind == SyncKind.animal) {
+          await _afterAnimalCreated(it, response);
+          sentAnimals++;
+        }
         _items.remove(it);
         sent++;
         _online = true;
       } on ApiException catch (e) {
         if (e.statusCode == null) {
-          it.error = 'Во время отправки пропало соединение.';
+          it.error = SyncItem.lostConnection;
           _online = false;
           offline = true;
           break;
@@ -227,12 +294,43 @@ class SyncQueue extends ChangeNotifier {
     _syncing = false;
     notifyListeners();
     await _save();
+    // появились новые животные — обновим числа на карточках хозяйств
+    if (sentAnimals > 0) FarmScope.instance.load(force: true);
     return SyncResult(
       sent: sent,
       failed: failed,
       offline: offline,
       sessionExpired: expired,
     );
+  }
+
+  /// Животное создано на сервере: отправляем вес, снятый при создании, и переносим фото
+  /// со временного id на настоящий.
+  Future<void> _afterAnimalCreated(SyncItem it, dynamic created) async {
+    final newId = created is Map && created['id'] is int
+        ? created['id'] as int
+        : null;
+    if (newId == null) return;
+
+    final weight = it.meta['weight_kg'];
+    if (weight is num) {
+      try {
+        await ApiClient.instance.post(
+          '/animals/$newId/weights',
+          body: {
+            'weight_kg': weight,
+            'measured_at':
+                it.meta['measured_at'] ??
+                DateTime.now().toUtc().toIso8601String(),
+          },
+        );
+      } catch (_) {
+        // вес не критичен: животное уже создано, вес можно добавить вручную
+      }
+    }
+
+    final temp = it.meta['temp_id'];
+    if (temp is int) await AnimalPhotoStore.instance.rekey(temp, newId);
   }
 
   /// Полная синхронизация: проверить связь → отправить всё → запомнить время.

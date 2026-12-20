@@ -1,4 +1,7 @@
+import 'package:torttulik/core/farm_widgets/farm_filter.dart';
+
 import '../../../core/network/api_client.dart';
+import '../../../core/sync/sync_queue.dart';
 import '../domain/animal.dart';
 
 class RefItem {
@@ -33,6 +36,9 @@ class AnimalFormRepository {
   /// id животного, созданного последним вызовом [create] (нужен, чтобы привязать фото).
   int? lastCreatedId;
 
+  /// true — связи не было, животное сохранено на телефоне и уйдёт на сервер позже.
+  bool lastQueued = false;
+
   List<Map<String, dynamic>> _list(dynamic v) =>
       v is List ? v.cast<Map<String, dynamic>>() : <Map<String, dynamic>>[];
 
@@ -55,7 +61,13 @@ class AnimalFormRepository {
         )
         .catchError((_) => <dynamic>[]);
     final farms = _list(farmsRaw);
-    final farm = farms.isEmpty ? null : farms.first;
+    // новое животное записываем в выбранное сейчас хозяйство
+    final farm = farms.isEmpty
+        ? null
+        : farms.firstWhere(
+            (f) => f['id'] == FarmFilter.selectedId,
+            orElse: () => farms.first,
+          );
 
     _refs = FormRefs(
       species: [
@@ -112,8 +124,32 @@ class AnimalFormRepository {
     };
 
     lastCreatedId = null;
-    final created =
-        await _api.post('/animals', body: body) as Map<String, dynamic>;
+    lastQueued = false;
+
+    final Map<String, dynamic> created;
+    try {
+      created = await _api.post('/animals', body: body) as Map<String, dynamic>;
+    } on ApiException catch (e) {
+      if (e.statusCode != null)
+        rethrow; // сервер ответил отказом — это настоящая ошибка
+
+      // Нет интернета: сохраняем на телефоне. Отрицательный id — признак «ещё не на сервере».
+      final tempId = -DateTime.now().microsecondsSinceEpoch;
+      await SyncQueue.instance.enqueue(
+        SyncKind.animal,
+        '/animals',
+        body,
+        meta: {
+          'temp_id': tempId,
+          if (weightKg != null) 'weight_kg': weightKg,
+          if (weightKg != null)
+            'measured_at': DateTime.now().toUtc().toIso8601String(),
+        },
+      );
+      lastCreatedId = tempId;
+      lastQueued = true;
+      return true;
+    }
     lastCreatedId = created['id'] is int ? created['id'] as int : null;
     if (weightKg == null) return true;
 
