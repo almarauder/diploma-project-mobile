@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/farm_widgets/farm_filter.dart';
 import 'package:torttulik/core/photos/animal_photo_picker.dart';
 import 'package:torttulik/core/photos/animal_photo_store.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
@@ -121,6 +122,11 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
         if (id is! int) continue;
         final farmKey = '${p['farm_id']}';
 
+        // только загоны выбранного хозяйства (без хозяйства — как у животных, к первому)
+        final sel = FarmFilter.selectedId;
+        final owner = p['farm_id'] ?? FarmFilter.defaultId;
+        if (sel != null && owner != null && '$owner' != '$sel') continue;
+
         final name = (p['name'] as String?)?.trim().isNotEmpty == true
             ? (p['name'] as String).trim()
             : 'Загон $id';
@@ -129,7 +135,10 @@ class _AnimalFormScreenState extends State<AnimalFormScreen> {
           _PenOption(
             id,
             // при нескольких хозяйствах подписываем, где загон
-            farmNames.length > 1 && farmName != null && farmName.isNotEmpty
+            FarmFilter.selectedId == null &&
+                    farmNames.length > 1 &&
+                    farmName != null &&
+                    farmName.isNotEmpty
                 ? '$name · $farmName'
                 : name,
             p['farm_id'] is int ? p['farm_id'] as int : null,

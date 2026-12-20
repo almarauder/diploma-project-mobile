@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'package:torttulik/core/photos/animal_photo.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/image_placeholder.dart';
 import '../../domain/animal.dart';
@@ -30,7 +32,7 @@ class AnimalCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            _Photo(photo: animal.photo),
+            _Photo(animalId: int.tryParse('${animal.id}'), photo: animal.photo),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -92,28 +94,46 @@ class AnimalCard extends StatelessWidget {
 }
 
 class _Photo extends StatelessWidget {
-  const _Photo({required this.photo});
+  const _Photo({required this.animalId, required this.photo});
 
+  final int? animalId;
   final String? photo;
 
   @override
   Widget build(BuildContext context) {
+    const placeholder = ImagePlaceholder(
+      label: 'ФОТО',
+      iconSize: 22,
+      borderRadius: 16,
+    );
+
     final p = photo;
+    // картинка с сервера или из ассетов — если снимка с телефона нет
+    final Widget fallback = (p == null || p.isEmpty)
+        ? placeholder
+        : p.startsWith('http')
+        ? Image.network(
+            p,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => placeholder,
+          )
+        : Image.asset(
+            p,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => placeholder,
+          );
+
+    // снимок с этого телефона важнее картинки с сервера
+    final id = animalId;
     return SizedBox(
       width: 64,
       height: 76,
-      child: p == null
-          ? const ImagePlaceholder(
-              label: 'ФОТО',
-              iconSize: 22,
-              borderRadius: 16,
-            )
-          : ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: p.startsWith('http')
-                  ? Image.network(p, fit: BoxFit.cover)
-                  : Image.asset(p, fit: BoxFit.cover),
-            ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: id == null
+            ? fallback
+            : AnimalPhoto(animalId: id, placeholder: fallback),
+      ),
     );
   }
 }
