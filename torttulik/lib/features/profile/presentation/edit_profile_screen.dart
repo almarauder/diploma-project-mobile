@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:torttulik/features/profile/presentation/widgets/profile_photo_widgets.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -288,10 +289,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                   children: [
-                    _PhotoCard(
-                      onTap: () =>
-                          _snack('Загрузка фото появится в следующей версии.'),
-                    ),
+                    ProfilePhotoCard(phone: widget.data.phone),
                     const SizedBox(height: 16),
                     _Card(
                       child: Column(

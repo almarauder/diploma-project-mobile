@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:torttulik/core/cache/api_cache.dart';
 import 'package:torttulik/core/farm_widgets/farm_scope.dart';
 import 'package:torttulik/core/sync/sync_queue.dart';
+import 'package:torttulik/features/profile/presentation/widgets/profile_photo_widgets.dart';
 
 import '../../../core/auth/auth_store.dart';
 import '../../../core/network/api_client.dart';
@@ -351,7 +352,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
         children: [
-          const _Avatar(),
+          ProfileAvatar(phone: d.phone),
           const SizedBox(height: 14),
           Text(
             name,
