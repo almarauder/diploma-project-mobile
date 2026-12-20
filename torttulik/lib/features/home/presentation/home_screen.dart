@@ -253,7 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: HealthStatCard(
               value: d.needCheck,
-              label: 'Нужен осмотр',
+              label: 'Болен',
               icon: AppIcons.stethoscope,
               valueColor: AppColors.warningText,
             ),
