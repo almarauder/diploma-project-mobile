@@ -219,19 +219,6 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
                       ],
                     ),
                   ),
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: AppColors.green700,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(
-                      Icons.notifications_none_outlined,
-                      size: 24,
-                      color: Colors.white,
-                    ),
-                  ),
                 ],
               ),
             ),

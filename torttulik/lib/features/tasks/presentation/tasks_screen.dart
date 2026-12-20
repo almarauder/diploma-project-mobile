@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/farm_widgets/farm_scope.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
+import 'package:torttulik/core/widgets/notification_bell.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
@@ -38,6 +40,17 @@ class _TasksScreenState extends State<TasksScreen> {
   void initState() {
     super.initState();
     _load();
+    FarmScope.instance.addListener(_onFarmChanged);
+  }
+
+  void _onFarmChanged() {
+    if (mounted) _refresh();
+  }
+
+  @override
+  void dispose() {
+    FarmScope.instance.removeListener(_onFarmChanged);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -277,22 +290,7 @@ class _TasksScreenState extends State<TasksScreen> {
               ],
             ),
           ),
-          GestureDetector(
-            onTap: () => context.push('/home/notifications'),
-            child: Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: AppColors.green700,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Icon(
-                Icons.notifications_none_outlined,
-                size: 24,
-                color: Colors.white,
-              ),
-            ),
-          ),
+          const NotificationBell(),
         ],
       ),
     );
