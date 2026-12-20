@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:torttulik/core/farm_widgets/farm_filter.dart';
 import 'package:torttulik/core/widgets/app_icon.dart';
 
 import '../../../core/network/api_client.dart';
@@ -82,9 +83,28 @@ class _TaskFormScreenState extends State<TaskFormScreen> {
 
   Future<void> _loadPlaces() async {
     try {
-      final pens = await _repo.loadPlaces();
+      final r = await ApiClient.instance.get('/reference/pens');
+      final raw = r is List
+          ? r
+          : (r is Map && r['items'] is List ? r['items'] as List : const []);
+
+      final selected = FarmFilter.selectedId; // выбранное хозяйство
+      final names = <String>[];
+      for (final p in raw.whereType<Map>()) {
+        // загон без хозяйства относим к первому, как и животных
+        final farm = p['farm_id'] ?? FarmFilter.defaultId;
+        if (selected != null && farm != null && '$farm' != '$selected')
+          continue;
+        final name = (p['name'] as String?)?.trim();
+        if (name != null && name.isNotEmpty) names.add(name);
+      }
+      names.sort();
+
       if (!mounted) return;
-      setState(() => _places = [_allPens, ...pens.toSet()]);
+      setState(() {
+        _places = [_allPens, ...names.toSet()];
+        if (!_places.contains(_place)) _place = _allPens;
+      });
     } catch (_) {
       // Загоны не загрузились — остаётся «Все загоны», форма работает
     }
